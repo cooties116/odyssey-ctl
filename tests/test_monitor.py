@@ -119,6 +119,14 @@ def test_lighting(mon):
     assert not s["on"] and s["coresync"]
 
 
+def test_percent_scale(mon):
+    assert mon.percent(0x10) == 100            # raw 50 of 50
+    mon.set_percent(0x10, 80)
+    assert mon.get(0x10).current == 40 and mon.percent(0x10) == 80
+    with pytest.raises(MonitorError):
+        mon.set_percent(0x10, 101)
+
+
 def test_aim_reset_keeps_style(mon):
     mon.set_aim_style(2)
     mon.move_aim("right", 8)

@@ -11,9 +11,12 @@ from typing import Any, Callable
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFormLayout, QFrame,
-                               QGridLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton,
+                               QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
+                               QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                                QRadioButton, QSlider, QSpinBox, QTabWidget, QToolButton,
                                QVBoxLayout, QWidget)
+
+from . import profiles
 
 from .icons import layout_icon
 from .monitor import (BRIGHTNESS, CONTRAST, EYE_SAVER_LEVELS, INPUTS, LIGHT_EFFECTS,
@@ -36,15 +39,17 @@ class LevelSlider(QWidget):
     """Slider + value label that sends on release, or after a pause when
     changed with the keyboard or mouse wheel."""
 
-    def __init__(self, send: Callable[[int], None], lo: int = 0, hi: int = 100):
+    def __init__(self, send: Callable[[int], None], lo: int = 0, hi: int = 100,
+                 suffix: str = ""):
         super().__init__()
         self._send = send
+        self._suffix = suffix
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(lo, hi)
         self.value = QLabel("–")
-        self.value.setMinimumWidth(36)
+        self.value.setMinimumWidth(44)
         self.value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         lay.addWidget(self.slider, 1)
         lay.addWidget(self.value)
@@ -54,7 +59,7 @@ class LevelSlider(QWidget):
         self.slider.sliderReleased.connect(self._emit)
 
     def _changed(self, v: int) -> None:
-        self.value.setText(str(v))
+        self.value.setText(f"{v}{self._suffix}")
         if not self.slider.isSliderDown():
             self._timer.start()
 
@@ -62,18 +67,16 @@ class LevelSlider(QWidget):
         self._timer.stop()
         self._send(self.slider.value())
 
-    def show_value(self, value: int | None, maximum: int | None = None) -> None:
+    def show_value(self, value: int | None) -> None:
         # Don't overwrite a value the user is dragging or that is about to be sent.
         if self.slider.isSliderDown() or self._timer.isActive():
             return
         self.slider.blockSignals(True)
-        if maximum is not None:
-            self.slider.setMaximum(maximum)
         available = value is not None
         if available:
             self.slider.setValue(value)
         self.slider.blockSignals(False)
-        self.value.setText(str(value) if available else "n/a")
+        self.value.setText(f"{value}{self._suffix}" if available else "n/a")
         self.setEnabled(available)
 
 
@@ -98,10 +101,11 @@ def _set_checked(widget, on: bool) -> None:
 
 
 class SettingsWindow(QWidget):
-    def __init__(self, worker, label: Callable[[str], str]):
+    def __init__(self, worker, label: Callable[[str], str], tray=None):
         super().__init__()
         self.worker = worker
         self.label = label
+        self.tray = tray
         self.setWindowTitle("Odyssey monitor control")
         self.setWindowIcon(QIcon.fromTheme("video-display"))
         self.setMinimumWidth(520)
@@ -125,15 +129,28 @@ class SettingsWindow(QWidget):
         self.tabs.addTab(self._multiview_tab(), "PBP / PIP")
         self.tabs.addTab(self._lighting_tab(), "Lighting")
         self.tabs.addTab(self._aim_tab(), "Aim point")
+        self.tabs.addTab(self._profiles_tab(), "Profiles")
         root.addWidget(self.tabs)
 
         worker.state_ready.connect(self.update_state)
         worker.busy_changed.connect(self._busy)
         worker.failed.connect(lambda msg: self.status.setText(f"⚠ {msg}"))
+        worker.notice.connect(self._notice)
         self.state: dict = {}
         self.tabs.setEnabled(False)
 
     # -- helpers -----------------------------------------------------------
+    def select_tab(self, name: str) -> None:
+        for i in range(self.tabs.count()):
+            if self.tabs.tabText(i) == name:
+                self.tabs.setCurrentIndex(i)
+                if name == "Profiles":
+                    self.reload_profiles()
+
+    def _notice(self, msg: str) -> None:
+        self.status.setText(msg.splitlines()[0])
+        self.reload_profiles()
+
     def _do(self, description: str, fn: Callable[[Monitor], Any]) -> None:
         self.worker.submit(description, fn)
 
@@ -169,10 +186,10 @@ class SettingsWindow(QWidget):
         form.addRow("Eye Saver", self.eyesaver)
 
         self.brightness = LevelSlider(lambda v: self._do(
-            f"Brightness {v}", lambda m: m.set_level(BRIGHTNESS, v)))
+            f"Brightness {v}%", lambda m: m.set_percent(BRIGHTNESS, v)), suffix="%")
         form.addRow("Brightness", self.brightness)
         self.contrast = LevelSlider(lambda v: self._do(
-            f"Contrast {v}", lambda m: m.set_level(CONTRAST, v)))
+            f"Contrast {v}%", lambda m: m.set_percent(CONTRAST, v)), suffix="%")
         form.addRow("Contrast", self.contrast)
         self.blackeq = LevelSlider(lambda v: self._do(
             f"Black Equalizer {v}", lambda m: m.set_black_equalizer(v)), 1, 10)
@@ -371,6 +388,114 @@ class SettingsWindow(QWidget):
         lay.addStretch()
         return w
 
+    def _profiles_tab(self) -> QWidget:
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        left = QVBoxLayout()
+        self.profile_list = QListWidget()
+        self.profile_list.itemDoubleClicked.connect(lambda _: self._restore_selected())
+        self.profile_list.currentItemChanged.connect(lambda *_: self._profile_selected())
+        left.addWidget(self.profile_list, 1)
+        self.profile_info = QLabel("")
+        self.profile_info.setWordWrap(True)
+        self.profile_info.setStyleSheet("color: palette(mid);")
+        left.addWidget(self.profile_info)
+        lay.addLayout(left, 1)
+
+        buttons = QVBoxLayout()
+        def button(text, icon, slot):
+            b = QPushButton(QIcon.fromTheme(icon), text)
+            b.clicked.connect(slot)
+            buttons.addWidget(b)
+            return b
+        self.btn_restore = button("Restore", "document-revert", self._restore_selected)
+        buttons.addSpacing(12)
+        button("Save current as new…", "document-save-as", self._save_new)
+        self.btn_update = button("Update with current", "document-save", self._update_selected)
+        self.btn_rename = button("Rename…", "edit-rename", self._rename_selected)
+        self.btn_delete = button("Delete", "edit-delete", self._delete_selected)
+        buttons.addStretch()
+        lay.addLayout(buttons)
+        self.reload_profiles()
+        return w
+
+    def reload_profiles(self) -> None:
+        current = self._selected_profile()
+        self.profile_list.clear()
+        try:
+            saved = profiles.load_all()
+        except Exception as e:   # noqa: BLE001 - show any storage problem
+            saved = {}
+            self.profile_info.setText(str(e))
+        for name, p in saved.items():
+            item = QListWidgetItem(name)
+            item.setToolTip(profiles.describe(p))
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            self.profile_list.addItem(item)
+            if name == current:
+                self.profile_list.setCurrentItem(item)
+        if not saved:
+            self.profile_info.setText(
+                "No profiles yet. Set the monitor up the way you like it, then use "
+                "\"Save current as new…\". Profiles are also in the tray menu.")
+        self._profile_selected()
+
+    def _selected_profile(self) -> str | None:
+        item = self.profile_list.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item else None
+
+    def _profile_selected(self) -> None:
+        name = self._selected_profile()
+        for b in (self.btn_restore, self.btn_update, self.btn_rename, self.btn_delete):
+            b.setEnabled(name is not None)
+        if name:
+            p = profiles.load_all().get(name, {})
+            self.profile_info.setText(profiles.describe(p))
+
+    def _restore_selected(self) -> None:
+        name = self._selected_profile()
+        if name and self.tray:
+            self.tray.restore_profile(name)
+
+    def _save_new(self) -> None:
+        name, ok = QInputDialog.getText(self, "Save profile", "Name for the current monitor setup:")
+        name = name.strip()
+        if not ok or not name:
+            return
+        if name in profiles.load_all() and QMessageBox.question(
+                self, "Save profile", f"Replace the existing profile '{name}'?") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        if self.tray:
+            self.tray.save_profile(name)
+
+    def _update_selected(self) -> None:
+        name = self._selected_profile()
+        if name and self.tray and QMessageBox.question(
+                self, "Update profile",
+                f"Replace '{name}' with the monitor's current setup?") \
+                == QMessageBox.StandardButton.Yes:
+            self.tray.save_profile(name)
+
+    def _rename_selected(self) -> None:
+        name = self._selected_profile()
+        if not name:
+            return
+        new, ok = QInputDialog.getText(self, "Rename profile", "New name:", text=name)
+        if ok and new.strip() and new.strip() != name:
+            try:
+                profiles.rename(name, new)
+            except Exception as e:   # noqa: BLE001
+                QMessageBox.warning(self, "Rename profile", str(e))
+            self.reload_profiles()
+
+    def _delete_selected(self) -> None:
+        name = self._selected_profile()
+        if name and QMessageBox.question(self, "Delete profile", f"Delete '{name}'?") \
+                == QMessageBox.StandardButton.Yes:
+            profiles.delete(name)
+            self.reload_profiles()
+
     # -- state -> widgets --------------------------------------------------
     def update_state(self, s: dict) -> None:
         self.state = s
@@ -381,16 +506,15 @@ class SettingsWindow(QWidget):
         _set_combo(self.picture, s["picture"])
         self.picture.setEnabled(s["picture"] is not None)
         _set_combo(self.eyesaver, s["eyesaver"])
-        for slider, v in ((self.brightness, s["brightness"]), (self.contrast, s["contrast"])):
-            ok = v.current <= v.maximum
-            slider.show_value(v.current if ok else None, v.maximum)
+        self.brightness.show_value(s["brightness"])
+        self.contrast.show_value(s["contrast"])
         self.blackeq.show_value(s["blackeq"])
         _set_combo(self.size, s["size"])
         _set_checked(self.freesync, s["freesync"])
         locked = []
         if s["picture"] is None:
             locked.append("picture mode")
-        if s["brightness"].current > s["brightness"].maximum:
+        if s["brightness"] is None:
             locked.append("brightness and contrast")
         self.picture_note.setText(
             f"Locked by Eye Saver or PIP/PBP: {', '.join(locked)}." if locked else "")

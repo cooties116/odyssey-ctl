@@ -7,7 +7,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import QApplication
 
 # Width share of the wide picture in the wide-left / wide-right layouts (approximate).
-WIDE_SHARE = 0.7
+WIDE_SHARE = 2 / 3
 
 
 def _colours() -> tuple[QColor, QColor, QColor]:

@@ -162,6 +162,22 @@ class Monitor:
             raise MonitorError(f"value must be 0-{mx}")
         self.set(code, value)
 
+    # Percent helpers: the G93SD's brightness/contrast run 0-50, but people
+    # think in 0-100%. None means the setting is locked (reads 0xFD).
+    def percent(self, code: int) -> int | None:
+        v = self.get(code)
+        if v.maximum == 0 or v.current > v.maximum:
+            return None
+        return round(v.current * 100 / v.maximum)
+
+    def set_percent(self, code: int, pct: int) -> None:
+        if not 0 <= pct <= 100:
+            raise MonitorError("percent must be 0-100")
+        v = self.get(code)
+        if v.current > v.maximum:
+            raise MonitorError("setting is locked (Eye Saver or PIP/PBP on)")
+        self.set(code, round(pct * v.maximum / 100))
+
     def screen_size(self) -> str:
         v = self.get(SCREEN_SIZE).sl
         return SCREEN_SIZES[v] if v < len(SCREEN_SIZES) else f"unknown({v})"

@@ -66,7 +66,7 @@ def test_pbp_sources_and_swap(tray):
 def test_levels_blackeq_and_size(tray):
     menu = tray._levels[CONTRAST][1]
     next(a for a in menu.actions() if a.data() == 60).trigger()
-    assert tray.wait(lambda: tray.state["contrast"].current == 30)
+    assert tray.wait(lambda: tray.state["contrast"] == 60)
     assert menu.title() == "Contrast: 60%"
     click(tray, "blackeq", "3")
     assert tray.wait(lambda: tray.state["blackeq"] == 3)
@@ -96,10 +96,12 @@ def test_settings_window(tray):
     win = tray.settings
     assert tray.wait(lambda: win.tabs.isEnabled())
     assert win.picture.currentData() == "custom"
-    assert win.brightness.slider.value() == 50
+    assert win.brightness.slider.value() == 100
+    assert win.brightness.value.text() == "100%"
 
-    win.brightness.slider.setValue(30)          # keyboard-style change -> debounced send
-    assert tray.wait(lambda: tray.state["brightness"].current == 30)
+    win.brightness.slider.setValue(60)          # keyboard-style change -> debounced send
+    assert tray.wait(lambda: tray.state["brightness"] == 60)
+
 
     win.swatches[0].click()
     assert tray.wait(lambda: tray.state["lighting"]["colour"] == 0)
@@ -125,3 +127,26 @@ def test_settings_window(tray):
     next(b for b in win.aim_pad.findChildren(type(win.swatches[0])) if b.text() == "▶").click()
     assert tray.wait(lambda: tray.state["aim"][1] == x + 6)
     win.close()
+
+
+def test_profiles_from_tray(tray, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from odyssey_ctl import profiles
+    notices = []
+    tray.worker.notice.connect(notices.append)
+
+    tray.save_profile("Desk")
+    assert tray.wait(lambda: "Desk" in profiles.load_all())
+    click(tray, "mode", "pbp")
+    assert tray.wait(lambda: tray.state["mode"] == "pbp")
+
+    tray.restore_profile("Desk")
+    assert tray.wait(lambda: tray.state["mode"] == "off" and any("Restored" in n for n in notices))
+
+    tray._fill_profiles_menu()
+    assert "Desk" in [a.text() for a in tray.profiles_menu.actions()]
+    tray.show_settings(tab="Profiles")
+    names = [tray.settings.profile_list.item(i).text()
+             for i in range(tray.settings.profile_list.count())]
+    assert names == ["Desk"]
+    tray.settings.close()

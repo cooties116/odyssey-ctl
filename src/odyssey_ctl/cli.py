@@ -33,7 +33,7 @@ def _parser() -> argparse.ArgumentParser:
     cmd("status", "show the main settings")
     cmd("input", "input source").add_argument("value", nargs="?", choices=list(INPUTS))
     for name in ("brightness", "contrast", "volume", "sharpness"):
-        cmd(name, f"{name} (absolute or +N/-N)").add_argument("value", nargs="?")
+        cmd(name, f"{name} in percent (e.g. 80, +10, -10)").add_argument("value", nargs="?")
 
     cmd("mode", "PIP/PBP mode").add_argument(
         "value", nargs="?", choices=["off", "on", "pbp", "wide-left", "wide-right", "pip"])
@@ -60,6 +60,12 @@ def _parser() -> argparse.ArgumentParser:
     light.add_argument("what", nargs="?",
                        choices=["on", "off", "coresync", "effect", "colour", "color"])
     light.add_argument("args", nargs="*")
+
+    prof = cmd("profile", "saved setups: list, show NAME, save NAME, load NAME, "
+                          "delete NAME, rename OLD NEW")
+    prof.add_argument("action", nargs="?", default="list",
+                      choices=["list", "show", "save", "load", "delete", "rename"])
+    prof.add_argument("names", nargs="*")
 
     raw = cmd("raw", "read or write any VCP code (hex), e.g. 'raw e2' or 'raw e2 03'")
     raw.add_argument("code")
@@ -90,15 +96,19 @@ def _open(args) -> tuple[Monitor, str]:
 
 
 def _level(m: Monitor, code: int, label: str, value: str | None) -> None:
+    """Levels in percent; '+N'/'-N' are relative (percentage points)."""
     if value is not None:
-        cur = m.level(code)
+        value = value.rstrip("%")
         if value[0] in "+-":
-            new = max(0, min(cur.maximum, cur.current + int(value)))
+            cur = m.percent(code)
+            if cur is None:
+                raise MonitorError(f"{label.lower()} is locked (Eye Saver or PIP/PBP on)")
+            new = max(0, min(100, cur + int(value)))
         else:
             new = int(value)
-        m.set_level(code, new)
-    v = m.level(code)
-    print(f"{label}: {v.current} (max {v.maximum})")
+        m.set_percent(code, new)
+    pct = m.percent(code)
+    print(f"{label}: {'unavailable' if pct is None else f'{pct}%'}")
 
 
 def _show_mode(m: Monitor) -> None:
@@ -110,8 +120,8 @@ def _show_mode(m: Monitor) -> None:
 def _status(m: Monitor) -> None:
     print(f"Input: {m.input()}")
     for code, label in ((BRIGHTNESS, "Brightness"), (CONTRAST, "Contrast")):
-        v = m.level(code)
-        print(f"{label}: {'unavailable' if v.current == 0xFD else v.current}")
+        pct = m.percent(code)
+        print(f"{label}: {'unavailable' if pct is None else f'{pct}%'}")
     _show_mode(m)
     if m.multiview().on:
         left, right = m.sources()
@@ -121,7 +131,54 @@ def _status(m: Monitor) -> None:
     print(f"FreeSync: {'on' if m.freesync() else 'off'}")
 
 
+def _profile(args) -> None:
+    from . import profiles
+    act, names = args.action, args.names
+    need = {"show": 1, "save": 1, "load": 1, "delete": 1, "rename": 2}.get(act, 0)
+    if len(names) != need:
+        raise MonitorError(f"profile {act} needs {need} name(s)" if need
+                           else "profile list takes no names")
+    if act == "list":
+        saved = profiles.load_all()
+        if not saved:
+            print("No profiles yet. Save one with: odyssey-ctl profile save NAME")
+        for name, p in saved.items():
+            print(f"{name:20} {profiles.describe(p)}")
+        return
+    if act == "delete":
+        profiles.delete(names[0])
+        print(f"Deleted profile '{names[0]}'")
+        return
+    if act == "rename":
+        profiles.rename(*names)
+        print(f"Renamed '{names[0]}' to '{names[1]}'")
+        return
+    if act == "show":
+        p = profiles.load_all().get(names[0])
+        if p is None:
+            raise MonitorError(f"no profile named '{names[0]}'")
+        for k, v in p.items():
+            print(f"{k:16} {v}")
+        return
+    m, where = _open(args)
+    if act == "save":
+        p = profiles.capture(m)
+        profiles.save(names[0], p)
+        print(f"Saved profile '{names[0]}': {profiles.describe(p)}")
+    else:
+        p = profiles.load_all().get(names[0])
+        if p is None:
+            raise MonitorError(f"no profile named '{names[0]}'")
+        warnings = profiles.apply(m, p, progress=lambda s: print(f"  {s}…", flush=True))
+        for w in warnings:
+            print(f"  warning: {w}", file=sys.stderr)
+        print(f"Restored profile '{names[0]}'" + (" with warnings" if warnings else ""))
+
+
 def run(args) -> None:
+    if args.cmd == "profile":
+        _profile(args)
+        return
     if args.cmd in (None, "list"):
         if args.cmd is None:
             _parser().print_help()

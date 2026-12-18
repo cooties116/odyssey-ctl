@@ -71,7 +71,7 @@ Run a command without a value to show the current setting.
 | `list` | show detected monitors |
 | `status` | summary of the main settings |
 | `input` | `dp`, `hdmi1`, `hdmi2` |
-| `brightness`, `contrast`, `volume`, `sharpness` | number, or `+N` / `-N` |
+| `brightness`, `contrast`, `volume`, `sharpness` | percent `0`-`100`, or `+N` / `-N` |
 | `mode` | `off`, `on`, `pbp`, `wide-left`, `wide-right`, `pip` |
 | `pip` | `small`, `large`, `top-left`, `top-right`, `bottom-left`, `bottom-right` |
 | `left` / `main`, `right` / `sub` | `dp`, `hdmi1`, `hdmi2` |
@@ -84,10 +84,30 @@ Run a command without a value to show the current setting.
 | `size` | `auto`, `wide`, `17-4:3`, `19-4:3`, `19-16:10`, `21.5-16:9`, `22-16:10`, `23-16:9`, `27-16:9`, `29-21:9` |
 | `aim` | `off`, `1`-`6`, `reset`, or `up`/`down`/`left`/`right [steps]` |
 | `light` | `on`, `off`, `coresync on\|off`, `effect NAME`, `colour N`, `colour ROW COL` |
+| `profile` | `list`, `show NAME`, `save NAME`, `load NAME`, `delete NAME`, `rename OLD NEW` |
 | `raw` | `raw CODE [VALUE]` (hex) for experiments |
 
 Use `--bus N` to skip auto-detection, or `--display NAME` when more than one
 Odyssey is connected.
+
+## Profiles
+
+Save the monitor's whole setup under a name and restore it later: PBP/PIP
+layout and sources, input, picture mode, Eye Saver, brightness, contrast,
+Black Equalizer, screen size, FreeSync, lighting and aim point.
+
+```console
+$ odyssey-ctl profile save "Work: laptop on the right"
+$ odyssey-ctl profile load Gaming
+$ odyssey-ctl profile list
+Gaming               DP · FPS · 80%
+Work: laptop on th…  PBP: DP | HDMI 1 · 80%
+```
+
+Profiles are also in the tray menu and on the settings window's Profiles tab.
+They are stored in `~/.config/odyssey-ctl/profiles.json`. Restoring applies
+settings in an order the monitor accepts (picture settings are locked during
+PBP/PIP and Eye Saver) and skips anything that is already right.
 
 ## Requirements
 

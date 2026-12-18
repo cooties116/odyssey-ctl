@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Profiles: save and restore whole setups (CLI `profile`, tray Profiles menu,
+  settings window Profiles tab), stored in ~/.config/odyssey-ctl/profiles.json
+- Brightness and contrast shown and set in percent (0-100%) everywhere;
+  `odyssey-ctl brightness 80` now means 80%
+- Wide PBP layouts drawn at 2/3 : 1/3
 - PBP/PIP layouts shown as small diagrams in the tray menu and settings window;
   shorter names (PBP, PBP wide left, PBP wide right, PIP)
 - Aim point "reset position" (`odyssey-ctl aim reset`, button in the settings window)

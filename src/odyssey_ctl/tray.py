@@ -17,11 +17,12 @@ from typing import Any, Callable
 try:
     from PySide6.QtCore import QObject, Signal
     from PySide6.QtGui import QAction, QActionGroup, QCursor, QIcon
-    from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+    from PySide6.QtWidgets import (QApplication, QInputDialog, QMenu, QMessageBox,
+                               QSystemTrayIcon)
 except ImportError:  # pragma: no cover
     sys.exit("odyssey-ctl-tray needs PySide6: pip install 'odyssey-ctl[gui]'")
 
-from . import __version__
+from . import __version__, profiles
 from .ddc import DDCError, I2CTransport
 from .discover import find_odyssey
 from .monitor import (BRIGHTNESS, CONTRAST, EYE_SAVER_LEVELS, SCREEN_SIZES, INPUTS, LIGHT_EFFECTS, MV_SOURCES,
@@ -55,6 +56,7 @@ class Worker(QObject):
     state_ready = Signal(dict)
     busy_changed = Signal(bool, str)
     failed = Signal(str)
+    notice = Signal(str)     # a job returned a message for the user
 
     def __init__(self, open_monitor: Callable[[], tuple[Monitor, str]]):
         super().__init__()
@@ -65,7 +67,10 @@ class Worker(QObject):
         threading.Thread(target=self._run, name="odyssey-worker", daemon=True).start()
 
     def submit(self, description: str, fn: Callable[[Monitor], Any] | None) -> None:
-        """Queue fn(monitor); state is re-read afterwards. fn=None just refreshes."""
+        """Queue fn(monitor); state is re-read afterwards. fn=None just refreshes.
+
+        If fn returns a string it is shown to the user (Worker.notice).
+        """
         self._jobs.put((description, fn))
 
     def _monitor_or_open(self) -> Monitor:
@@ -83,9 +88,10 @@ class Worker(QObject):
                 self.busy_changed.emit(True, description)
             try:
                 m = self._monitor_or_open()
-                if fn is not None:
-                    fn(m)
+                result = fn(m) if fn is not None else None
                 self.state_ready.emit(read_state(m, self.name))
+                if isinstance(result, str):
+                    self.notice.emit(result)
             except (MonitorError, DDCError, OSError, ValueError) as e:
                 if isinstance(e, (DDCError, OSError)):
                     self._monitor = None     # re-detect next time
@@ -100,8 +106,8 @@ def read_state(m: Monitor, name: str) -> dict:
     st: dict[str, Any] = {
         "name": name,
         "input": m.input(),
-        "brightness": m.level(BRIGHTNESS),
-        "contrast": m.level(CONTRAST),
+        "brightness": m.percent(BRIGHTNESS),     # 0-100, None when locked
+        "contrast": m.percent(CONTRAST),
         "blackeq": m.black_equalizer(),
         "size": m.screen_size(),
         "mode": mv.mode,
@@ -144,6 +150,8 @@ class Tray(QObject):
         worker.state_ready.connect(self._on_state)
         worker.busy_changed.connect(self._on_busy)
         worker.failed.connect(self._on_error)
+        worker.notice.connect(lambda msg: self.tray.showMessage(
+            "Odyssey", msg, QSystemTrayIcon.MessageIcon.Information, 5000))
 
         self._build_menu()
         self.tray.show()
@@ -173,7 +181,10 @@ class Tray(QObject):
         self.status.setEnabled(False)
         self.status.setVisible(False)
         settings = self.menu.addAction(QIcon.fromTheme("configure"), "Settings…")
-        settings.triggered.connect(self.show_settings)
+        settings.triggered.connect(lambda: self.show_settings())
+        self.profiles_menu = self.menu.addMenu(QIcon.fromTheme("bookmarks"), "Profiles")
+        self.profiles_menu.aboutToShow.connect(self._fill_profiles_menu)
+        self._fill_profiles_menu()
         self.menu.addSeparator()
 
         modes = self._choice_menu("PBP/PIP Mode", ["off", "pbp", "wide-left", "wide-right", "pip"],
@@ -255,7 +266,7 @@ class Tray(QObject):
         # A submenu rather than a slider: tray menus on KDE/GNOME (DBusMenu)
         # can't show custom widgets.
         menu = self.menu.addMenu(title)
-        for text, delta in (("Increase", +5), ("Decrease", -5)):
+        for text, delta in (("Increase", +10), ("Decrease", -10)):
             act = menu.addAction(text)
             act.triggered.connect(lambda _=False, d=delta: self._level_step(title, code, d))
         menu.addSeparator()
@@ -270,14 +281,13 @@ class Tray(QObject):
 
     def _level_step(self, title: str, code: int, delta: int) -> None:
         def fn(m: Monitor) -> None:
-            v = m.level(code)
-            m.set_level(code, max(0, min(v.maximum, v.current + delta)))
+            cur = m.percent(code)
+            if cur is not None:
+                m.set_percent(code, max(0, min(100, cur + delta)))
         self._do(title, fn)
 
     def _level_percent(self, title: str, code: int, pct: int) -> None:
-        def fn(m: Monitor) -> None:
-            m.set_level(code, round(m.level(code).maximum * pct / 100))
-        self._do(f"{title} {pct}%", fn)
+        self._do(f"{title} {pct}%", lambda m: m.set_percent(code, pct))
 
     # -- state -> menu -------------------------------------------------------
     def _check(self, key: str, value: str | None) -> None:
@@ -317,11 +327,9 @@ class Tray(QObject):
 
         for code, key in ((BRIGHTNESS, "brightness"), (CONTRAST, "contrast")):
             title, menu = self._levels[code]
-            v = s[key]
-            available = v.current <= v.maximum and v.maximum > 0   # 0xFD = locked
-            pct = round(v.current * 100 / v.maximum) if available else None
-            menu.setTitle(f"{title}: {pct}%" if available else f"{title}: n/a")
-            menu.setEnabled(not self.busy and available)
+            pct = s[key]
+            menu.setTitle(f"{title}: {pct}%" if pct is not None else f"{title}: n/a")
+            menu.setEnabled(not self.busy and pct is not None)
             for act in menu.actions():
                 if act.isCheckable():
                     act.setChecked(act.data() == pct)
@@ -365,12 +373,68 @@ class Tray(QObject):
     def _do(self, description: str, fn: Callable[[Monitor], Any]) -> None:
         self.worker.submit(description, fn)
 
-    def show_settings(self) -> None:
+    # -- profiles ------------------------------------------------------------
+    def _fill_profiles_menu(self) -> None:
+        menu = self.profiles_menu
+        menu.clear()
+        try:
+            saved = profiles.load_all()
+        except MonitorError as e:
+            saved = {}
+            menu.addAction(str(e)).setEnabled(False)
+        for name, p in saved.items():
+            act = menu.addAction(name)
+            act.setToolTip(profiles.describe(p))
+            act.setStatusTip(profiles.describe(p))
+            act.triggered.connect(lambda _=False, n=name: self.restore_profile(n))
+        if not saved:
+            menu.addAction("No profiles yet").setEnabled(False)
+        menu.addSeparator()
+        menu.addAction(QIcon.fromTheme("document-save-as"), "Save current setup as…").triggered \
+            .connect(self.save_profile_dialog)
+        menu.addAction(QIcon.fromTheme("configure"), "Manage profiles…").triggered \
+            .connect(lambda: self.show_settings(tab="Profiles"))
+
+    def restore_profile(self, name: str) -> None:
+        p = profiles.load_all().get(name)
+        if p is None:
+            return
+
+        def job(m: Monitor) -> str:
+            warnings = profiles.apply(
+                m, p, progress=lambda step: self.worker.busy_changed.emit(True, f"{name}: {step}"))
+            if warnings:
+                return f"Restored '{name}', but:\n" + "\n".join(warnings)
+            return f"Restored profile '{name}'"
+        self._do(f"Restoring '{name}'", job)
+
+    def save_profile(self, name: str) -> None:
+        def job(m: Monitor) -> str:
+            p = profiles.capture(m)
+            profiles.save(name, p)
+            return f"Saved profile '{name}': {profiles.describe(p)}"
+        self._do(f"Saving '{name}'", job)
+
+    def save_profile_dialog(self) -> None:
+        name, ok = QInputDialog.getText(None, "Save profile",
+                                        "Name for the current monitor setup:")
+        name = name.strip()
+        if not ok or not name:
+            return
+        if name in profiles.load_all() and QMessageBox.question(
+                None, "Save profile", f"Replace the existing profile '{name}'?") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        self.save_profile(name)
+
+    def show_settings(self, tab: str | None = None) -> None:
         if self.settings is None:
             from .settings import SettingsWindow
-            self.settings = SettingsWindow(self.worker, label)
+            self.settings = SettingsWindow(self.worker, label, self)
             if self.state:
                 self.settings.update_state(self.state)
+        if tab:
+            self.settings.select_tab(tab)
         self.settings.show()
         self.settings.raise_()
         self.settings.activateWindow()
