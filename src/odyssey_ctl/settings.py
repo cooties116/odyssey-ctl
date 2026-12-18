@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFormLayout, QFrame,
                                QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton,
@@ -80,6 +80,11 @@ class LevelSlider(QWidget):
         self.setEnabled(available)
 
 
+def _hint(label: QLabel) -> None:
+    """Secondary text in the theme's hint colour (readable on light and dark themes)."""
+    label.setForegroundRole(QPalette.ColorRole.PlaceholderText)
+
+
 def _combo(options: list[str], label: Callable[[str], str]) -> QComboBox:
     box = QComboBox()
     for opt in options:
@@ -115,7 +120,7 @@ class SettingsWindow(QWidget):
         head = QHBoxLayout()
         self.title = QLabel("<b>Odyssey</b>")
         self.status = QLabel("")
-        self.status.setStyleSheet("color: palette(mid);")
+        _hint(self.status)
         head.addWidget(self.title, 1)
         head.addWidget(self.status)
         refresh = QToolButton()
@@ -207,7 +212,7 @@ class SettingsWindow(QWidget):
         form.addRow("", self.freesync)
         self.picture_note = QLabel("")
         self.picture_note.setWordWrap(True)
-        self.picture_note.setStyleSheet("color: palette(mid);")
+        _hint(self.picture_note)
         form.addRow(self.picture_note)
         return w
 
@@ -340,7 +345,7 @@ class SettingsWindow(QWidget):
             self.swatches.append(b)
         lay.addWidget(self.palette_box)
         note = QLabel("Colours on screen are approximate; the monitor's palette is used.")
-        note.setStyleSheet("color: palette(mid);")
+        _hint(note)
         lay.addWidget(note)
         lay.addStretch()
         return w
@@ -384,7 +389,7 @@ class SettingsWindow(QWidget):
         row.addStretch()
         lay.addLayout(row)
         note = QLabel("The aim point isn't available while PIP/PBP is on.")
-        note.setStyleSheet("color: palette(mid);")
+        _hint(note)
         lay.addWidget(note)
         lay.addStretch()
         return w
@@ -399,7 +404,7 @@ class SettingsWindow(QWidget):
         left.addWidget(self.profile_list, 1)
         self.profile_info = QLabel("")
         self.profile_info.setWordWrap(True)
-        self.profile_info.setStyleSheet("color: palette(mid);")
+        _hint(self.profile_info)
         left.addWidget(self.profile_info)
         lay.addLayout(left, 1)
 

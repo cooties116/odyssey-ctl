@@ -11,6 +11,17 @@ besides Python 3.10+. `ddcutil` is not required.
 > **1005**. Other Odyssey models with the same "LEMON" firmware protocol may work.
 > Please report what you find. Not affiliated with or endorsed by Samsung.
 
+## Screenshots
+
+<p>
+<img src="docs/screenshots/tray-menu.png" alt="Tray menu" height="420">
+<img src="docs/screenshots/settings-pbp.png" alt="Settings window: PBP / PIP tab" width="420">
+</p>
+<p>
+<img src="docs/screenshots/settings-picture.png" alt="Settings window: Picture tab" width="420">
+<img src="docs/screenshots/settings-lighting.png" alt="Settings window: Lighting tab" width="420">
+</p>
+
 ## Example
 
 ```console
