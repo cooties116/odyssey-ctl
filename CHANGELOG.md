@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Settings window (tray menu "Settings…", or the app menu entry): picture
+  sliders, PBP/PIP sources and PIP corner picker, lighting colour palette,
+  aim point arrows
 - Tray: `--launcher enable|disable` adds the app to the application menu
 - Tray: single instance; launching again opens the running app's menu
 

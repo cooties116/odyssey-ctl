@@ -43,10 +43,16 @@ Infinity Lighting. The current settings are
 ticked. Settings that don't apply right now (for example sources while PBP/PIP
 is off) are greyed out.
 
+**Settings…** (or the application menu entry) opens a window with tabs for
+Picture (sliders for brightness, contrast and Black Equalizer), PBP / PIP
+(sources, swap, sound, PIP size and corner), Lighting (the 48-colour palette)
+and Aim point (crosshair style and arrow buttons).
+
 ```sh
 pip install --user '.[gui]'          # or: pipx install '.[gui]'
 odyssey-ctl-tray                     # start it
 odyssey-ctl-tray --launcher enable   # add "Odyssey monitor control" to the app menu
+odyssey-ctl-tray --settings          # open the settings window
 odyssey-ctl-tray --autostart enable  # start it at login (disable to undo)
 odyssey-ctl-tray --demo              # try it without a monitor (simulated)
 ```

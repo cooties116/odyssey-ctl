@@ -89,3 +89,39 @@ def test_launcher_entry(tmp_path, monkeypatch):
     entry = (tmp_path / "applications" / f"{T.APP_ID}.desktop").read_text()
     assert "Name=Odyssey monitor control" in entry and "Autostart" not in entry
     assert "disabled" in T.set_launcher(False)
+
+
+def test_settings_window(tray):
+    tray.show_settings()
+    win = tray.settings
+    assert tray.wait(lambda: win.tabs.isEnabled())
+    assert win.picture.currentData() == "custom"
+    assert win.brightness.slider.value() == 50
+
+    win.brightness.slider.setValue(30)          # keyboard-style change -> debounced send
+    assert tray.wait(lambda: tray.state["brightness"].current == 30)
+
+    win.swatches[0].click()
+    assert tray.wait(lambda: tray.state["lighting"]["colour"] == 0)
+    assert win.swatches[0].isChecked() and not win.swatches[9].isChecked()
+
+    win.mode_buttons["pbp"].click()
+    assert tray.wait(lambda: tray.state["mode"] == "pbp")
+    assert win.sources_box.isEnabled() and not win.pip_box.isEnabled()
+    assert not win.picture.isEnabled()          # picture mode locked in PBP
+
+    win.mode_buttons["pip"].click()
+    assert tray.wait(lambda: tray.state["mode"] == "pip")
+    win.pip_pos_buttons["top-left"].click()
+    assert tray.wait(lambda: tray.state["pip_position"] == "top-left")
+    win.mode_buttons["off"].click()
+    assert tray.wait(lambda: tray.state["mode"] == "off")
+
+    win.aim_style.setCurrentIndex(1)
+    win.aim_style.activated.emit(1)
+    assert tray.wait(lambda: tray.state["aim"][0] == 1)
+    x = tray.state["aim"][1]
+    win.aim_steps.setValue(3)
+    next(b for b in win.aim_pad.findChildren(type(win.swatches[0])) if b.text() == "▶").click()
+    assert tray.wait(lambda: tray.state["aim"][1] == x + 6)
+    win.close()

@@ -112,6 +112,7 @@ def read_state(m: Monitor, name: str) -> dict:
         "eyesaver": m.eye_saver(),
         "freesync": m.freesync(),
         "lighting": m.lighting(),
+        "aim": m.aim(),
     }
     if mv.on:
         st["main"], st["sub"] = m.sources()
@@ -130,6 +131,7 @@ class Tray(QObject):
         self.worker = worker
         self.state: dict = {}
         self.busy = False
+        self.settings = None
 
         icon = QIcon.fromTheme("video-display", QIcon.fromTheme("preferences-desktop-display"))
         self.tray = QSystemTrayIcon(icon)
@@ -170,6 +172,8 @@ class Tray(QObject):
         self.status = self.menu.addAction("")
         self.status.setEnabled(False)
         self.status.setVisible(False)
+        settings = self.menu.addAction(QIcon.fromTheme("configure"), "Settings…")
+        settings.triggered.connect(self.show_settings)
         self.menu.addSeparator()
 
         self._choice_menu("PBP/PIP Mode", ["off", "pbp", "wide-left", "wide-right", "pip"], "mode",
@@ -358,6 +362,16 @@ class Tray(QObject):
     def _do(self, description: str, fn: Callable[[Monitor], Any]) -> None:
         self.worker.submit(description, fn)
 
+    def show_settings(self) -> None:
+        if self.settings is None:
+            from .settings import SettingsWindow
+            self.settings = SettingsWindow(self.worker, label)
+            if self.state:
+                self.settings.update_state(self.state)
+        self.settings.show()
+        self.settings.raise_()
+        self.settings.activateWindow()
+
     def show_menu(self) -> None:
         """Called when the app is launched again while already running."""
         self.worker.submit("Refreshing", None)
@@ -416,7 +430,7 @@ def launcher_path():
     return _xdg("XDG_DATA_HOME", ".local/share") / "applications" / f"{APP_ID}.desktop"
 
 
-def _desktop_entry(autostart: bool) -> str:
+def _desktop_entry(autostart: bool, args: str = "") -> str:
     import os
     import shlex
     exe = os.path.abspath(sys.argv[0])
@@ -427,7 +441,7 @@ def _desktop_entry(autostart: bool) -> str:
              "Name=Odyssey monitor control\n"
              "GenericName=Monitor control\n"
              "Comment=Tray control for Samsung Odyssey monitors\n"
-             f"Exec={shlex.quote(exe)}\n"
+             f"Exec={shlex.quote(exe)}{args}\n"
              "Icon=video-display\n"
              "Terminal=false\n"
              "Categories=Utility;Settings;HardwareSettings;\n"
@@ -437,14 +451,14 @@ def _desktop_entry(autostart: bool) -> str:
     return entry
 
 
-def _set_entry(path, enable: bool, what: str, autostart: bool) -> str:
+def _set_entry(path, enable: bool, what: str, autostart: bool, args: str = "") -> str:
     if not enable:
         if path.exists():
             path.unlink()
             return f"{what} disabled (removed {path})"
         return f"{what} was not enabled"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_desktop_entry(autostart))
+    path.write_text(_desktop_entry(autostart, args))
     return f"{what} enabled ({path})"
 
 
@@ -455,7 +469,8 @@ def set_autostart(enable: bool) -> str:
 
 def set_launcher(enable: bool) -> str:
     """Add or remove the app from the desktop's application menu."""
-    return _set_entry(launcher_path(), enable, "Application menu entry", autostart=False)
+    return _set_entry(launcher_path(), enable, "Application menu entry", autostart=False,
+                      args=" --settings")
 
 
 # -- single instance -----------------------------------------------------------
@@ -465,14 +480,14 @@ def _instance_name() -> str:
     return f"odyssey-ctl-tray-{os.getuid()}"
 
 
-def _signal_running_instance() -> bool:
-    """If the tray app is already running, ask it to show its menu. True if it was."""
+def _signal_running_instance(message: bytes = b"show") -> bool:
+    """If the tray app is already running, send it a message. True if it was."""
     from PySide6.QtNetwork import QLocalSocket
     sock = QLocalSocket()
     sock.connectToServer(_instance_name())
     if not sock.waitForConnected(500):
         return False
-    sock.write(b"show\n")
+    sock.write(message + b"\n")
     sock.waitForBytesWritten(500)
     sock.disconnectFromServer()
     return True
@@ -487,7 +502,10 @@ def _listen_for_instances(tray: "Tray"):
     def on_connection():
         conn = server.nextPendingConnection()
         if conn is not None:
-            conn.readyRead.connect(lambda c=conn: (c.readAll(), tray.show_menu()))
+            def handle(c=conn):
+                msg = bytes(c.readAll()).strip()
+                (tray.show_settings if msg == b"settings" else tray.show_menu)()
+            conn.readyRead.connect(handle)
     server.newConnection.connect(on_connection)
     return server
 
@@ -499,6 +517,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--demo", action="store_true", help="use a simulated monitor")
     p.add_argument("--autostart", choices=["enable", "disable"],
                    help="start the tray app at login (or stop doing so), then exit")
+    p.add_argument("--settings", action="store_true",
+                   help="open the settings window (in the running instance if there is one)")
     p.add_argument("--launcher", choices=["enable", "disable"],
                    help="add to (or remove from) the application menu, then exit")
     args = p.parse_args(argv)
@@ -513,8 +533,9 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName("odyssey-ctl")
     app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
-    if not args.demo and _signal_running_instance():
-        print("odyssey-ctl-tray is already running; showing its menu")
+    if not args.demo and _signal_running_instance(b"settings" if args.settings else b"show"):
+        print("odyssey-ctl-tray is already running; "
+              + ("opening its settings window" if args.settings else "showing its menu"))
         return 0
     if not QSystemTrayIcon.isSystemTrayAvailable():
         print("odyssey-ctl-tray: no system tray available", file=sys.stderr)
@@ -522,6 +543,8 @@ def main(argv: list[str] | None = None) -> int:
     worker = Worker(_open_demo if args.demo else _open_real(args.bus))
     tray = Tray(app, worker)
     server = _listen_for_instances(tray) if not args.demo else None  # noqa: F841 - keep alive
+    if args.settings:
+        tray.show_settings()
     return app.exec()
 
 
