@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- PBP/PIP layouts shown as small diagrams in the tray menu and settings window;
+  shorter names (PBP, PBP wide left, PBP wide right, PIP)
 - Aim point "reset position" (`odyssey-ctl aim reset`, button in the settings window)
 - Settings window (tray menu "Settings…", or the app menu entry): picture
   sliders, PBP/PIP sources and PIP corner picker, lighting colour palette,

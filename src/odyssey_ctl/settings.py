@@ -8,13 +8,14 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFormLayout, QFrame,
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton,
                                QRadioButton, QSlider, QSpinBox, QTabWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
+from .icons import layout_icon
 from .monitor import (BRIGHTNESS, CONTRAST, EYE_SAVER_LEVELS, INPUTS, LIGHT_EFFECTS,
                       MV_SOURCES, PICTURE_MODES, PIP_POSITIONS, PIP_SIZES, SCREEN_SIZES,
                       Monitor)
@@ -198,16 +199,23 @@ class SettingsWindow(QWidget):
         L = self.label
 
         modes = QGroupBox("Mode")
-        mlay = QVBoxLayout(modes)
+        mlay = QGridLayout(modes)
+        tips = {"off": "One picture", "pbp": "Two pictures side by side, equal halves",
+                "wide-left": "Wide picture on the left, thin on the right",
+                "wide-right": "Thin picture on the left, wide on the right",
+                "pip": "Small picture inside the main one"}
         self.mode_group = QButtonGroup(self)
         self.mode_buttons = {}
-        for mode in ["off", "pbp", "wide-left", "wide-right", "pip"]:
+        for i, mode in enumerate(["off", "pbp", "wide-left", "wide-right", "pip"]):
             rb = QRadioButton(L(mode))
+            rb.setIcon(layout_icon(mode, 72, 24))
+            rb.setIconSize(QSize(72, 24))
+            rb.setToolTip(tips[mode])
             rb.clicked.connect(lambda _=False, md=mode: self._do(
                 f"Mode: {L(md)}", lambda m: m.set_mode(md)))
             self.mode_group.addButton(rb)
             self.mode_buttons[mode] = rb
-            mlay.addWidget(rb)
+            mlay.addWidget(rb, i // 3, i % 3)
         lay.addWidget(modes)
 
         self.sources_box = QGroupBox("Sources")

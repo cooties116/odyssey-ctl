@@ -29,8 +29,8 @@ from .monitor import (BRIGHTNESS, CONTRAST, EYE_SAVER_LEVELS, SCREEN_SIZES, INPU
 
 LABELS = {
     "dp": "DisplayPort", "hdmi1": "HDMI 1", "hdmi2": "HDMI 2",
-    "off": "Off", "pbp": "PBP (equal halves)", "wide-left": "Wide left / thin right",
-    "wide-right": "Wide right / thin left", "pip": "Picture in picture",
+    "off": "Off", "pbp": "PBP", "wide-left": "PBP wide left",
+    "wide-right": "PBP wide right", "pip": "PIP",
     "game-standard": "Game Standard", "rpg": "RPG", "rts": "RTS", "fps": "FPS",
     "aurora-rotation": "Aurora Rotation",
     "main": "Left / main picture", "sub": "Right / sub picture",
@@ -176,8 +176,11 @@ class Tray(QObject):
         settings.triggered.connect(self.show_settings)
         self.menu.addSeparator()
 
-        self._choice_menu("PBP/PIP Mode", ["off", "pbp", "wide-left", "wide-right", "pip"], "mode",
-                          lambda m, v: m.set_mode(v))
+        modes = self._choice_menu("PBP/PIP Mode", ["off", "pbp", "wide-left", "wide-right", "pip"],
+                                  "mode", lambda m, v: m.set_mode(v))
+        from .icons import layout_icon
+        for act in modes.actions():
+            act.setIcon(layout_icon(act.data(), 32, 32, aspect=1.6))
         self._choice_menu("Left / main source", list(MV_SOURCES), "main",
                           lambda m, v: m.set_main_source(v))
         self._choice_menu("Right / sub source", list(MV_SOURCES), "sub",
