@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Tray: `--launcher enable|disable` adds the app to the application menu
+- Tray: single instance; launching again opens the running app's menu
+
 ## 0.1.0 (2026-12-18)
 
 First release. Verified on the Samsung Odyssey OLED G9 (G93SD), firmware 1005.

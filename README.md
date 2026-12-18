@@ -46,9 +46,12 @@ is off) are greyed out.
 ```sh
 pip install --user '.[gui]'          # or: pipx install '.[gui]'
 odyssey-ctl-tray                     # start it
+odyssey-ctl-tray --launcher enable   # add "Odyssey monitor control" to the app menu
 odyssey-ctl-tray --autostart enable  # start it at login (disable to undo)
 odyssey-ctl-tray --demo              # try it without a monitor (simulated)
 ```
+
+Only one copy runs at a time: launching it again opens the running app's menu.
 
 Needs PySide6 (Qt 6) and a desktop with a system tray. KDE Plasma works out of
 the box. GNOME needs the AppIndicator extension.

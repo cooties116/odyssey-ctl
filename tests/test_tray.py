@@ -81,3 +81,11 @@ def test_autostart_entry(tmp_path, monkeypatch):
     assert "Exec=" in entry and "Type=Application" in entry
     assert "disabled" in T.set_autostart(False)
     assert not list((tmp_path / "autostart").glob("*.desktop"))
+
+
+def test_launcher_entry(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    assert "enabled" in T.set_launcher(True)
+    entry = (tmp_path / "applications" / f"{T.APP_ID}.desktop").read_text()
+    assert "Name=Odyssey monitor control" in entry and "Autostart" not in entry
+    assert "disabled" in T.set_launcher(False)

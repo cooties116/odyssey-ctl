@@ -358,6 +358,12 @@ class Tray(QObject):
     def _do(self, description: str, fn: Callable[[Monitor], Any]) -> None:
         self.worker.submit(description, fn)
 
+    def show_menu(self) -> None:
+        """Called when the app is launched again while already running."""
+        self.worker.submit("Refreshing", None)
+        self.menu.popup(QCursor.pos())
+        self.menu.activateWindow()
+
     def _activated(self, reason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:   # left click: show the menu
             self.menu.popup(QCursor.pos())
@@ -396,39 +402,94 @@ def _open_demo() -> tuple[Monitor, str]:
 APP_ID = "io.github.cooties116.odyssey-ctl"
 
 
-def autostart_path():
+def _xdg(env: str, default: str):
     import os
     from pathlib import Path
-    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "autostart" / f"{APP_ID}.desktop"
+    return Path(os.environ.get(env) or Path.home() / default)
+
+
+def autostart_path():
+    return _xdg("XDG_CONFIG_HOME", ".config") / "autostart" / f"{APP_ID}.desktop"
+
+
+def launcher_path():
+    return _xdg("XDG_DATA_HOME", ".local/share") / "applications" / f"{APP_ID}.desktop"
+
+
+def _desktop_entry(autostart: bool) -> str:
+    import os
+    import shlex
+    exe = os.path.abspath(sys.argv[0])
+    if not os.access(exe, os.X_OK):
+        exe = "odyssey-ctl-tray"
+    entry = ("[Desktop Entry]\n"
+             "Type=Application\n"
+             "Name=Odyssey monitor control\n"
+             "GenericName=Monitor control\n"
+             "Comment=Tray control for Samsung Odyssey monitors\n"
+             f"Exec={shlex.quote(exe)}\n"
+             "Icon=video-display\n"
+             "Terminal=false\n"
+             "Categories=Utility;Settings;HardwareSettings;\n"
+             "Keywords=monitor;display;samsung;odyssey;pbp;pip;ddc;\n")
+    if autostart:
+        entry += "X-GNOME-Autostart-enabled=true\nX-KDE-autostart-after=panel\n"
+    return entry
+
+
+def _set_entry(path, enable: bool, what: str, autostart: bool) -> str:
+    if not enable:
+        if path.exists():
+            path.unlink()
+            return f"{what} disabled (removed {path})"
+        return f"{what} was not enabled"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_desktop_entry(autostart))
+    return f"{what} enabled ({path})"
 
 
 def set_autostart(enable: bool) -> str:
     """Create or remove an XDG autostart entry (works on KDE, GNOME, XFCE, ...)."""
+    return _set_entry(autostart_path(), enable, "Autostart", autostart=True)
+
+
+def set_launcher(enable: bool) -> str:
+    """Add or remove the app from the desktop's application menu."""
+    return _set_entry(launcher_path(), enable, "Application menu entry", autostart=False)
+
+
+# -- single instance -----------------------------------------------------------
+
+def _instance_name() -> str:
     import os
-    import shlex
-    path = autostart_path()
-    if not enable:
-        if path.exists():
-            path.unlink()
-            return f"Autostart disabled (removed {path})"
-        return "Autostart was not enabled"
-    exe = os.path.abspath(sys.argv[0])
-    if not os.access(exe, os.X_OK):
-        exe = "odyssey-ctl-tray"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=Odyssey monitor control\n"
-        "Comment=Tray control for Samsung Odyssey monitors\n"
-        f"Exec={shlex.quote(exe)}\n"
-        "Icon=video-display\n"
-        "Terminal=false\n"
-        "Categories=Utility;Settings;HardwareSettings;\n"
-        "X-GNOME-Autostart-enabled=true\n"
-        "X-KDE-autostart-after=panel\n")
-    return f"Autostart enabled ({path})"
+    return f"odyssey-ctl-tray-{os.getuid()}"
+
+
+def _signal_running_instance() -> bool:
+    """If the tray app is already running, ask it to show its menu. True if it was."""
+    from PySide6.QtNetwork import QLocalSocket
+    sock = QLocalSocket()
+    sock.connectToServer(_instance_name())
+    if not sock.waitForConnected(500):
+        return False
+    sock.write(b"show\n")
+    sock.waitForBytesWritten(500)
+    sock.disconnectFromServer()
+    return True
+
+
+def _listen_for_instances(tray: "Tray"):
+    from PySide6.QtNetwork import QLocalServer
+    server = QLocalServer()
+    QLocalServer.removeServer(_instance_name())   # stale socket from a crash
+    server.listen(_instance_name())
+
+    def on_connection():
+        conn = server.nextPendingConnection()
+        if conn is not None:
+            conn.readyRead.connect(lambda c=conn: (c.readAll(), tray.show_menu()))
+    server.newConnection.connect(on_connection)
+    return server
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -438,20 +499,29 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--demo", action="store_true", help="use a simulated monitor")
     p.add_argument("--autostart", choices=["enable", "disable"],
                    help="start the tray app at login (or stop doing so), then exit")
+    p.add_argument("--launcher", choices=["enable", "disable"],
+                   help="add to (or remove from) the application menu, then exit")
     args = p.parse_args(argv)
-    if args.autostart:
-        print(set_autostart(args.autostart == "enable"))
+    if args.autostart or args.launcher:
+        if args.autostart:
+            print(set_autostart(args.autostart == "enable"))
+        if args.launcher:
+            print(set_launcher(args.launcher == "enable"))
         return 0
 
     app = QApplication(sys.argv[:1])
     app.setApplicationName("odyssey-ctl")
     app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
+    if not args.demo and _signal_running_instance():
+        print("odyssey-ctl-tray is already running; showing its menu")
+        return 0
     if not QSystemTrayIcon.isSystemTrayAvailable():
         print("odyssey-ctl-tray: no system tray available", file=sys.stderr)
         return 1
     worker = Worker(_open_demo if args.demo else _open_real(args.bus))
-    tray = Tray(app, worker)  # noqa: F841 - keep a reference
+    tray = Tray(app, worker)
+    server = _listen_for_instances(tray) if not args.demo else None  # noqa: F841 - keep alive
     return app.exec()
 
 
