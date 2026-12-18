@@ -319,11 +319,11 @@ class Tray(QObject):
         for key in ("main", "sub", "sound"):
             self._check(key, s.get(key))
             self._choices[key].setEnabled(not self.busy and on)
-        # Picking the other side's source swaps the pictures; say so.
+        # Hide the source that's on the other side: the same input on both
+        # halves is a duplicated picture. "Swap pictures" covers moving it.
         for key, other in (("main", "sub"), ("sub", "main")):
             for act in self._choices[key].actions():
-                swap = on and act.data() == s.get(other)
-                act.setText(label(act.data()) + (" (swap sides)" if swap else ""))
+                act.setVisible(not (on and act.data() == s.get(other)))
         self.swap.setEnabled(not self.busy and on)
         for act in self._choices["pip"].actions():
             act.setChecked(act.data() in (s["pip_size"], s["pip_position"]))

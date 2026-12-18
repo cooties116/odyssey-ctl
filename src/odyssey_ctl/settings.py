@@ -523,10 +523,11 @@ class SettingsWindow(QWidget):
         _set_checked(self.mode_buttons[s["mode"]], True) if s["mode"] in self.mode_buttons else None
         self.sources_box.setEnabled(on)
         if on:
+            # Hide the other side's source (it would duplicate the picture);
+            # the Swap button moves it instead.
             for box, other in ((self.main_src, s["sub"]), (self.sub_src, s["main"])):
                 for i in range(box.count()):
-                    data = box.itemData(i)
-                    box.setItemText(i, self.label(data) + (" (swap sides)" if data == other else ""))
+                    box.view().setRowHidden(i, box.itemData(i) == other)
             _set_combo(self.main_src, s["main"])
             _set_combo(self.sub_src, s["sub"])
             _set_combo(self.sound, s["sound"])

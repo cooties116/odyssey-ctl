@@ -61,12 +61,9 @@ def test_pbp_sources_and_swap(tray):
     tray.swap.trigger()
     assert tray.wait(lambda: tray.state.get("main") == "hdmi1")
     assert checked(tray, "main") == ["hdmi1"] and checked(tray, "sub") == ["dp"]
-    # The other side's source is offered as a swap, never a duplicate.
-    right = {a.data(): a.text() for a in tray._choices["sub"].actions()}
-    assert right["hdmi1"] == "HDMI 1 (swap sides)"
-    click(tray, "sub", "hdmi1")
-    assert tray.wait(lambda: tray.state.get("main") == "dp")
-    assert (tray.state["main"], tray.state["sub"]) == ("dp", "hdmi1")
+    # The other side's source isn't offered (it would duplicate the picture).
+    visible = [a.data() for a in tray._choices["sub"].actions() if a.isVisible()]
+    assert "hdmi1" not in visible and "dp" in visible
 
 
 def test_levels_blackeq_and_size(tray):
@@ -116,6 +113,10 @@ def test_settings_window(tray):
     win.mode_buttons["pbp"].click()
     assert tray.wait(lambda: tray.state["mode"] == "pbp")
     assert win.sources_box.isEnabled() and not win.pip_box.isEnabled()
+    # Right-hand list hides the left's source (dp), left-hand list hides the right's.
+    assert win.sub_src.view().isRowHidden(win.sub_src.findData(tray.state["main"]))
+    assert win.main_src.view().isRowHidden(win.main_src.findData(tray.state["sub"]))
+    assert not win.sub_src.view().isRowHidden(win.sub_src.findData("hdmi1"))
     assert not win.picture.isEnabled()          # picture mode locked in PBP
 
     win.mode_buttons["pip"].click()

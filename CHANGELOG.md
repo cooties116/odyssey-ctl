@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- PBP/PIP sources: choosing the input that's already on the other side now
-  swaps the pictures (marked "swap sides" in the menu and window) instead of
-  showing a duplicated picture. The CLI refuses unless `--allow-duplicate`.
+- PBP/PIP sources: the input that's already on the other side is no longer
+  offered (it would show a duplicated picture); use Swap instead. The CLI
+  refuses it unless `--allow-duplicate`.
 - Profiles: save and restore whole setups (CLI `profile`, tray Profiles menu,
   settings window Profiles tab), stored in ~/.config/odyssey-ctl/profiles.json
 - Brightness and contrast shown and set in percent (0-100%) everywhere;
