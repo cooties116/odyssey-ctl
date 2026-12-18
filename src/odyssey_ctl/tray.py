@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover
 from . import __version__
 from .ddc import DDCError, I2CTransport
 from .discover import find_odyssey
-from .monitor import (BRIGHTNESS, EYE_SAVER_LEVELS, INPUTS, LIGHT_EFFECTS, MV_SOURCES,
+from .monitor import (BRIGHTNESS, CONTRAST, EYE_SAVER_LEVELS, SCREEN_SIZES, INPUTS, LIGHT_EFFECTS, MV_SOURCES,
                       PICTURE_MODES, PIP_POSITIONS, PIP_SIZES, Monitor, MonitorError)
 
 LABELS = {
@@ -34,6 +34,10 @@ LABELS = {
     "game-standard": "Game Standard", "rpg": "RPG", "rts": "RTS", "fps": "FPS",
     "aurora-rotation": "Aurora Rotation",
     "main": "Left / main picture", "sub": "Right / sub picture",
+    "auto": "Auto", "wide": "Wide", "17-4:3": '17" (4:3)', "19-4:3": '19" (4:3)',
+    "19-16:10": '19" Wide (16:10)', "21.5-16:9": '21.5" Wide (16:9)',
+    "22-16:10": '22" Wide (16:10)', "23-16:9": '23" Wide (16:9)',
+    "27-16:9": '27" Wide (16:9)', "29-21:9": '29" Wide (21:9)',
 }
 
 
@@ -97,6 +101,9 @@ def read_state(m: Monitor, name: str) -> dict:
         "name": name,
         "input": m.input(),
         "brightness": m.level(BRIGHTNESS),
+        "contrast": m.level(CONTRAST),
+        "blackeq": m.black_equalizer(),
+        "size": m.screen_size(),
         "mode": mv.mode,
         "layout": mv.layout,
         "pip_size": mv.pip_size,
@@ -193,11 +200,17 @@ class Tray(QObject):
                           lambda m, v: m.set_picture_mode(v))
         self._choice_menu("Eye Saver", EYE_SAVER_LEVELS, "eyesaver",
                           lambda m, v: m.set_eye_saver(v))
+        self._levels = {}
+        self._level_menu("Brightness", BRIGHTNESS)
+        self._level_menu("Contrast", CONTRAST)
+        self._choice_menu("Black Equalizer", [str(i) for i in range(1, 11)], "blackeq",
+                          lambda m, v: m.set_black_equalizer(int(v)))
+        self._choice_menu("Screen size", SCREEN_SIZES, "size",
+                          lambda m, v: m.set_screen_size(v))
         self.freesync = QAction("FreeSync", self.menu, checkable=True)
         self.freesync.triggered.connect(lambda on: self._do(
             "FreeSync", lambda m: m.set_freesync(on)))
         self.menu.addAction(self.freesync)
-        self._brightness_menu()
         self.menu.addSeparator()
 
         light = self.menu.addMenu("Lighting")
@@ -229,34 +242,35 @@ class Tray(QObject):
         self.menu.addAction("Quit").triggered.connect(self.app.quit)
         self._apply_state()
 
-    BRIGHTNESS_STEPS = (0, 20, 40, 60, 80, 100)   # percent of the monitor's maximum
+    LEVEL_STEPS = (0, 20, 40, 60, 80, 100)   # percent of the monitor's maximum
 
-    def _brightness_menu(self) -> None:
+    def _level_menu(self, title: str, code: int) -> None:
         # A submenu rather than a slider: tray menus on KDE/GNOME (DBusMenu)
         # can't show custom widgets.
-        self.bright_menu = self.menu.addMenu("Brightness")
-        for text, delta in (("Brighter", +5), ("Dimmer", -5)):
-            act = self.bright_menu.addAction(text)
-            act.triggered.connect(lambda _=False, d=delta: self._brightness_step(d))
-        self.bright_menu.addSeparator()
-        group = QActionGroup(self.bright_menu)
-        for pct in self.BRIGHTNESS_STEPS:
-            act = QAction(f"{pct}%", self.bright_menu, checkable=True)
+        menu = self.menu.addMenu(title)
+        for text, delta in (("Increase", +5), ("Decrease", -5)):
+            act = menu.addAction(text)
+            act.triggered.connect(lambda _=False, d=delta: self._level_step(title, code, d))
+        menu.addSeparator()
+        group = QActionGroup(menu)
+        for pct in self.LEVEL_STEPS:
+            act = QAction(f"{pct}%", menu, checkable=True)
             act.setData(pct)
-            act.triggered.connect(lambda _=False, p=pct: self._brightness_percent(p))
+            act.triggered.connect(lambda _=False, p=pct: self._level_percent(title, code, p))
             group.addAction(act)
-            self.bright_menu.addAction(act)
+            menu.addAction(act)
+        self._levels[code] = (title, menu)
 
-    def _brightness_step(self, delta: int) -> None:
+    def _level_step(self, title: str, code: int, delta: int) -> None:
         def fn(m: Monitor) -> None:
-            v = m.level(BRIGHTNESS)
-            m.set_level(BRIGHTNESS, max(0, min(v.maximum, v.current + delta)))
-        self._do("Brightness", fn)
+            v = m.level(code)
+            m.set_level(code, max(0, min(v.maximum, v.current + delta)))
+        self._do(title, fn)
 
-    def _brightness_percent(self, pct: int) -> None:
+    def _level_percent(self, title: str, code: int, pct: int) -> None:
         def fn(m: Monitor) -> None:
-            m.set_level(BRIGHTNESS, round(m.level(BRIGHTNESS).maximum * pct / 100))
-        self._do(f"Brightness {pct}%", fn)
+            m.set_level(code, round(m.level(code).maximum * pct / 100))
+        self._do(f"{title} {pct}%", fn)
 
     # -- state -> menu -------------------------------------------------------
     def _check(self, key: str, value: str | None) -> None:
@@ -272,7 +286,8 @@ class Tray(QObject):
             menu.setEnabled(known and not self.busy)
         for act in (self.swap, self.freesync):
             act.setEnabled(known and not self.busy)
-        self.bright_menu.setEnabled(known and not self.busy)
+        for _, menu in self._levels.values():
+            menu.setEnabled(known and not self.busy)
         self._light_menu.setEnabled(known and not self.busy)
         if not known:
             return
@@ -293,14 +308,23 @@ class Tray(QObject):
         self._choices["pip"].setEnabled(not self.busy and pip)
         self.freesync.setChecked(s["freesync"])
 
-        b = s["brightness"]
-        available = b.current <= b.maximum and b.maximum > 0
-        pct = round(b.current * 100 / b.maximum) if available else None
-        self.bright_menu.setTitle(f"Brightness: {pct}%" if available else "Brightness: n/a")
-        self.bright_menu.setEnabled(not self.busy and available)
-        for act in self.bright_menu.actions():
-            if act.isCheckable():
-                act.setChecked(act.data() == pct)
+        for code, key in ((BRIGHTNESS, "brightness"), (CONTRAST, "contrast")):
+            title, menu = self._levels[code]
+            v = s[key]
+            available = v.current <= v.maximum and v.maximum > 0   # 0xFD = locked
+            pct = round(v.current * 100 / v.maximum) if available else None
+            menu.setTitle(f"{title}: {pct}%" if available else f"{title}: n/a")
+            menu.setEnabled(not self.busy and available)
+            for act in menu.actions():
+                if act.isCheckable():
+                    act.setChecked(act.data() == pct)
+
+        be = s["blackeq"]
+        self._check("blackeq", None if be is None else str(be))
+        self._choices["blackeq"].setTitle(f"Black Equalizer: {be}" if be is not None
+                                          else "Black Equalizer: n/a")
+        self._choices["blackeq"].setEnabled(not self.busy and be is not None)
+        self._check("size", s["size"])
 
         lt = s["lighting"]
         self.light_on.setChecked(lt["on"])

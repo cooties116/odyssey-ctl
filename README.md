@@ -38,7 +38,8 @@ $ odyssey-ctl mode off
 
 `odyssey-ctl-tray` puts an icon in the system tray with menus for PBP/PIP mode,
 the source on each side, swap, sound, PIP window, input, picture mode, Eye
-Saver, FreeSync, brightness and Infinity Lighting. The current settings are
+Saver, brightness, contrast, Black Equalizer, screen size, FreeSync and
+Infinity Lighting. The current settings are
 ticked. Settings that don't apply right now (for example sources while PBP/PIP
 is off) are greyed out.
 
