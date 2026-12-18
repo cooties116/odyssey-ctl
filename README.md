@@ -11,6 +11,13 @@ besides Python 3.10+. `ddcutil` is not required.
 > **1005**. Other Odyssey models with the same "LEMON" firmware protocol may work.
 > Please report what you find. Not affiliated with or endorsed by Samsung.
 
+**Smart Monitor models** (for example the Smart versions of the Odyssey OLED
+G8/G9, the M-series and the Odyssey Ark) are untested. They run Samsung's
+Tizen operating system, and according to Samsung's own documentation their
+picture, game and PIP/PBP settings aren't controlled over DDC/CI the way they
+are on regular models, so odyssey-ctl is unlikely to work with them. If you
+have one, a report is still very welcome.
+
 ## Screenshots
 
 <p>
