@@ -1,0 +1,5 @@
+# Give the logged-in user access to I2C buses that belong to graphics cards
+# (needed for DDC/CI monitor control without root).
+# Install: sudo cp 60-odyssey-ctl.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", ATTRS{class}=="0x030000", TAG+="uaccess"
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", ATTRS{class}=="0x038000", TAG+="uaccess"

@@ -1,0 +1,320 @@
+"""High-level control of Samsung Odyssey monitors with "LEMON" firmware.
+
+See docs/PROTOCOL.md for how each code was identified. Everything here was
+verified on an Odyssey OLED G9 (G93SD), firmware 1005. Other models may
+differ; unknown values are reported, never guessed.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+from .ddc import Transport, VCPValue
+
+UNAVAILABLE = 0xFD   # value read while a feature is locked (e.g. picture mode during PBP)
+
+# --- Standard MCCS codes -----------------------------------------------------
+BRIGHTNESS, CONTRAST, SHARPNESS, VOLUME = 0x10, 0x12, 0x87, 0x62
+INPUT_SOURCE = 0x60
+SCREEN_SIZE = 0xDB
+
+INPUTS = {"dp": 0x0F, "hdmi1": 0x11, "hdmi2": 0x12}
+
+SCREEN_SIZES = ["auto", "wide", "17-4:3", "19-4:3", "19-16:10", "21.5-16:9",
+                "22-16:10", "23-16:9", "27-16:9", "29-21:9"]
+
+# --- Samsung vendor codes ----------------------------------------------------
+SAMSUNG_ENABLE = 0xEB      # write 0xA1 to enable vendor control ("LEMON" mode)
+EYE_SAVER = 0x0A           # 0 off, 1 low, 2 high (reuses MCCS "factory reset" code!)
+PICTURE_MODE = 0x2D
+BLACK_EQUALIZER = 0x2F
+MULTIVIEW = 0xE2           # PIP/PBP mode, size, position
+MULTIVIEW_SOURCES = 0xE3   # main/sub sources
+MULTIVIEW_SOUND = 0xE8     # which picture's audio plays
+AIM_STYLE = 0xED
+AIM_MOVE = 0xEE
+AIM_POSITION = 0xEF
+FREESYNC = 0xF2
+LIGHT = 0xF8
+LIGHT_EFFECT = 0xF9
+LIGHT_COLOUR = 0xFA
+
+PICTURE_MODES = ["entertain", "graphic", "eco", "game-standard", "rpg", "rts",
+                 "fps", "sports", "original", "custom"]
+EYE_SAVER_LEVELS = ["off", "low", "high"]
+LIGHT_EFFECTS = ["aurora", "aurora-rotation", "comet", "static", "rainbow", "breathing"]
+
+# Multiview (0xE2). Reads are bit fields; writes are commands.
+LAYOUTS = {0: "pbp", 1: "wide-left", 2: "wide-right", 7: "pip"}
+PIP_POSITIONS = ["top-left", "top-right", "bottom-left", "bottom-right"]
+PIP_SIZES = ["small", "large"]
+MV_OFF, MV_ON, MV_SELECT_SPLIT, MV_SELECT_PIP = 0x00, 0x01, 0x02, 0x10
+MV_SPLIT_CMDS = {"pbp": 0x03, "wide-left": 0x04, "wide-right": 0x05}
+MV_PIP_SIZE_CMDS = {"small": 0x11, "large": 0x12}
+MV_PIP_POS_CMDS = {p: 0x14 + i for i, p in enumerate(PIP_POSITIONS)}
+
+# Multiview sources (0xE3): source numbers differ from MCCS input codes.
+MV_SOURCES = {"hdmi1": 0x00, "hdmi2": 0x01, "dp": 0x10}
+MV_SET_MAIN, MV_SET_SUB, MV_SWAP = 0x0000, 0x0100, 0x1000
+
+AIM_DIRECTIONS = {"up": 0, "down": 1, "left": 2, "right": 3}
+
+MODE_SETTLE = 3.0   # seconds the monitor needs after a multiview mode change
+
+
+class MonitorError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Multiview:
+    on: bool
+    layout: str          # pbp / wide-left / wide-right / pip / unknown(N)
+    pip_size: str
+    pip_position: str
+
+    @classmethod
+    def decode(cls, sl: int) -> "Multiview":
+        lay = (sl >> 1) & 7
+        return cls(bool(sl & 1), LAYOUTS.get(lay, f"unknown({lay})"),
+                   PIP_SIZES[(sl >> 4) & 1], PIP_POSITIONS[(sl >> 6) & 3])
+
+    @property
+    def mode(self) -> str:
+        return self.layout if self.on else "off"
+
+
+def _name(table: dict[str, int], value: int) -> str:
+    for k, v in table.items():
+        if v == value:
+            return k
+    return f"0x{value:02X}"
+
+
+def _lookup(table, name: str, what: str) -> int:
+    key = name.lower()
+    if isinstance(table, dict):
+        if key in table:
+            return table[key]
+        choices = table
+    else:
+        if key in table:
+            return table.index(key)
+        choices = table
+    raise MonitorError(f"unknown {what} '{name}'; choose from: {', '.join(choices)}")
+
+
+class Monitor:
+    def __init__(self, transport: Transport, settle: float = MODE_SETTLE):
+        self.t = transport
+        self.settle = settle
+        self._enabled = False
+
+    # -- helpers -------------------------------------------------------------
+    def get(self, code: int) -> VCPValue:
+        return self.t.get(code)
+
+    def set(self, code: int, value: int) -> None:
+        self.t.set(code, value)
+
+    def enable_vendor(self) -> None:
+        """Turn on Samsung's vendor control mode (required for 0xE0-0xFF codes)."""
+        if self._enabled:
+            return
+        self.set(SAMSUNG_ENABLE, 0xA1)
+        if self.get(SAMSUNG_ENABLE).sl != 0xA1:
+            raise MonitorError("monitor did not enter Samsung control mode "
+                               "(firmware too old? G93SD needs 1005 or newer)")
+        self._enabled = True
+
+    def _vendor_get(self, code: int) -> int:
+        self.enable_vendor()
+        return self.get(code).sl
+
+    def _vendor_set(self, code: int, value: int) -> None:
+        self.enable_vendor()
+        self.set(code, value)
+
+    # -- standard ------------------------------------------------------------
+    def input(self) -> str:
+        return _name(INPUTS, self.get(INPUT_SOURCE).sl)
+
+    def set_input(self, name: str) -> None:
+        self.set(INPUT_SOURCE, _lookup(INPUTS, name, "input"))
+
+    def level(self, code: int) -> VCPValue:
+        return self.get(code)
+
+    def set_level(self, code: int, value: int) -> None:
+        mx = self.get(code).maximum
+        if not 0 <= value <= mx:
+            raise MonitorError(f"value must be 0-{mx}")
+        self.set(code, value)
+
+    def screen_size(self) -> str:
+        v = self.get(SCREEN_SIZE).sl
+        return SCREEN_SIZES[v] if v < len(SCREEN_SIZES) else f"unknown({v})"
+
+    def set_screen_size(self, name: str) -> None:
+        self.set(SCREEN_SIZE, _lookup(SCREEN_SIZES, name, "screen size"))
+
+    # -- picture -------------------------------------------------------------
+    def picture_mode(self) -> str | None:
+        v = self._vendor_get(PICTURE_MODE)
+        if v == UNAVAILABLE:
+            return None
+        return PICTURE_MODES[v] if v < len(PICTURE_MODES) else f"unknown({v})"
+
+    def set_picture_mode(self, name: str) -> None:
+        self._vendor_set(PICTURE_MODE, _lookup(PICTURE_MODES, name, "picture mode"))
+
+    def eye_saver(self) -> str:
+        v = self._vendor_get(EYE_SAVER)
+        return EYE_SAVER_LEVELS[v] if v < 3 else f"unknown({v})"
+
+    def set_eye_saver(self, level: str) -> None:
+        self._vendor_set(EYE_SAVER, _lookup(EYE_SAVER_LEVELS, level, "eye saver level"))
+
+    def black_equalizer(self) -> int | None:
+        v = self._vendor_get(BLACK_EQUALIZER)
+        return None if v == UNAVAILABLE else v
+
+    def set_black_equalizer(self, value: int) -> None:
+        if not 1 <= value <= 10:
+            raise MonitorError("black equalizer must be 1-10")
+        self._vendor_set(BLACK_EQUALIZER, value)
+
+    def freesync(self) -> bool:
+        return bool(self._vendor_get(FREESYNC) & 1)
+
+    def set_freesync(self, on: bool) -> None:
+        self._vendor_set(FREESYNC, 1 if on else 0)
+
+    # -- PIP / PBP -----------------------------------------------------------
+    def multiview(self) -> Multiview:
+        return Multiview.decode(self._vendor_get(MULTIVIEW))
+
+    def _mv(self, cmd: int) -> None:
+        self._vendor_set(MULTIVIEW, cmd)
+        time.sleep(self.settle)
+
+    def set_mode(self, mode: str) -> Multiview:
+        """Switch to off/on/pbp/wide-left/wide-right/pip.
+
+        The monitor only accepts some commands in some states, so this reads
+        the current state and sends the shortest working sequence.
+        """
+        mode = mode.lower()
+        cur = self.multiview()
+        if mode == "off":
+            if cur.on:
+                self._mv(MV_OFF)
+        elif mode == "on":
+            if not cur.on:
+                self._mv(MV_ON)
+        elif mode in MV_SPLIT_CMDS:
+            if cur.layout == "pip":
+                if cur.on:
+                    self._mv(MV_OFF)
+                self._mv(MV_SELECT_SPLIT)
+                self._mv(MV_ON)
+            elif not cur.on:
+                self._mv(MV_ON)
+            self._mv(MV_SPLIT_CMDS[mode])
+        elif mode == "pip":
+            if cur.layout != "pip":
+                if cur.on:
+                    self._mv(MV_OFF)
+                self._mv(MV_SELECT_PIP)
+            if not self.multiview().on:
+                self._mv(MV_ON)
+        else:
+            raise MonitorError("mode must be off, on, pbp, wide-left, wide-right or pip")
+        return self.multiview()
+
+    def set_pip_size(self, size: str) -> None:
+        self._require_pip()
+        self._mv(_lookup(MV_PIP_SIZE_CMDS, size, "PIP size"))
+
+    def set_pip_position(self, position: str) -> None:
+        self._require_pip()
+        self._mv(_lookup(MV_PIP_POS_CMDS, position, "PIP position"))
+
+    def _require_pip(self) -> None:
+        mv = self.multiview()
+        if not (mv.on and mv.layout == "pip"):
+            raise MonitorError("PIP must be on first (odyssey-ctl mode pip)")
+
+    def sources(self) -> tuple[str, str]:
+        self.enable_vendor()
+        v = self.get(MULTIVIEW_SOURCES)
+        return _name(MV_SOURCES, v.sh), _name(MV_SOURCES, v.sl)
+
+    def set_main_source(self, name: str) -> None:
+        self._vendor_set(MULTIVIEW_SOURCES, MV_SET_MAIN | _lookup(MV_SOURCES, name, "source"))
+
+    def set_sub_source(self, name: str) -> None:
+        self._vendor_set(MULTIVIEW_SOURCES, MV_SET_SUB | _lookup(MV_SOURCES, name, "source"))
+
+    def swap(self) -> None:
+        self._vendor_set(MULTIVIEW_SOURCES, MV_SWAP)
+
+    def sound_source(self) -> str:
+        return "sub" if self._vendor_get(MULTIVIEW_SOUND) & 1 else "main"
+
+    def set_sound_source(self, which: str) -> None:
+        w = which.lower()
+        if w not in ("main", "sub", "left", "right", "1", "2"):
+            raise MonitorError("sound source must be main/left/1 or sub/right/2")
+        self._vendor_set(MULTIVIEW_SOUND, 1 if w in ("sub", "right", "2") else 0)
+
+    # -- virtual aim point ---------------------------------------------------
+    def aim(self) -> tuple[int, int | None, int | None]:
+        """Return (style, x, y). Style 0 = off. 0xEF alternates X and 0x2000|Y."""
+        style = self._vendor_get(AIM_STYLE)
+        x = y = None
+        for _ in range(2):
+            v = self.get(AIM_POSITION).current
+            if v & 0x2000:
+                y = v & 0x1FFF
+            else:
+                x = v
+        return style, x, y
+
+    def set_aim_style(self, style: int) -> None:
+        if not 0 <= style <= 6:
+            raise MonitorError("aim style must be 0 (off) to 6")
+        self._vendor_set(AIM_STYLE, style)
+
+    def move_aim(self, direction: str, steps: int = 1) -> None:
+        d = _lookup(AIM_DIRECTIONS, direction, "direction")
+        for _ in range(steps):
+            self._vendor_set(AIM_MOVE, d)
+
+    # -- lighting ------------------------------------------------------------
+    def lighting(self) -> dict:
+        f8 = self._vendor_get(LIGHT)
+        eff = self.get(LIGHT_EFFECT).sl
+        col = self.get(LIGHT_COLOUR).sl
+        return {
+            "on": bool(f8 & 1),
+            "coresync": bool(f8 & 2),
+            "effect": LIGHT_EFFECTS[eff] if eff < len(LIGHT_EFFECTS) else None,
+            "colour": col if col <= 47 else None,
+        }
+
+    def set_lighting(self, on: bool) -> None:
+        self._vendor_set(LIGHT, 1 if on else 0)
+
+    def set_coresync(self, on: bool) -> None:
+        self._vendor_set(LIGHT, 0x11 if on else 0x10)
+
+    def set_light_effect(self, name: str) -> None:
+        self._vendor_set(LIGHT_EFFECT, _lookup(LIGHT_EFFECTS, name, "effect"))
+
+    def set_light_colour(self, index: int) -> None:
+        """Colour from the on-screen 12x4 palette, 0-47, row by row."""
+        if not 0 <= index <= 47:
+            raise MonitorError("colour must be 0-47")
+        self._vendor_set(LIGHT_COLOUR, index)
