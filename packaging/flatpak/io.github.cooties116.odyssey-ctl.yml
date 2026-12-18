@@ -19,6 +19,23 @@ finish-args:
 
 cleanup-commands:
   - /app/cleanup-BaseApp.sh
+  # The PySide base app ships far more than odyssey-ctl uses (Qt WebEngine,
+  # the binding generator's LLVM/Clang, numpy, PyOpenGL, Qt tools...).
+  # Keep only the Qt modules the app imports: Core, Gui, Widgets, Network, DBus.
+  - rm -rf /app/lib/libLLVM* /app/lib/libclang* /app/lib/libexec /app/libexec
+          /app/lib/x86_64-linux-gnu/libQt6WebEngine* /app/lib/x86_64-linux-gnu/libQt6Pdf*
+          /app/lib/x86_64-linux-gnu/libQt6WebView* /app/resources /app/qtwebengine_dictionaries
+          /app/translations/qtwebengine* /app/bin/QtWebEngineProcess /app/bin/shiboken6*
+  - cd /app/lib/python3.*/site-packages &&
+    rm -rf numpy numpy.libs numpy-* OpenGL pyopengl-* shiboken6_generator patchelf-* build
+           distro distro-* pyproject_hooks pyproject_hooks-*
+  - cd /app/lib/python3.*/site-packages/PySide6 &&
+    for f in Qt*.abi3.so Qt*.pyi; do
+      case "$f" in QtCore.*|QtGui.*|QtWidgets.*|QtNetwork.*|QtDBus.*) ;; *) rm -f "$f";; esac;
+    done &&
+    rm -rf include typesystems glue scripts assistant designer linguist lupdate lrelease
+           qmlls qmlformat qmllint qmltyperegistrar qmlimportscanner qmlcachegen balsam
+           balsamui qsb svgtoqml rcc uic Qt/qml Qt/libexec
 
 modules:
   - name: odyssey-ctl

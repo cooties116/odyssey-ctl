@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-18)
 
 - Flatpak (packaging/flatpak), app icon and AppStream metadata
 - Tray: "Start at login" toggle (Background portal inside Flatpak)

@@ -179,6 +179,16 @@ Run the tests (they use a simulated monitor, no hardware needed):
 pip install -e '.[test]' && pytest
 ```
 
+## How this was made
+
+I'm not a programmer. I'm a G9 owner who moved to Linux and couldn't find any
+way to control the monitor's PBP/PIP and other settings outside Samsung's
+Windows software. I used an AI assistant (Claude) to learn how the monitor
+works and to write this app. I did all the testing and confirmed every feature
+on my own Odyssey OLED G9 (G93SD, firmware 1005).
+
+Bug reports and reports from other Odyssey models are very welcome.
+
 ## License
 
 GPL-3.0-only. See [LICENSE](LICENSE).

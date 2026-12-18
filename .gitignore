@@ -7,3 +7,5 @@ dist/
 .pytest_cache/
 .flatpak-builder/
 flatpak-build/
+flatpak-repo/
+*.flatpak

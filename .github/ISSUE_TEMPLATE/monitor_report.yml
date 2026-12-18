@@ -1,0 +1,31 @@
+name: Monitor report
+description: Tell us whether odyssey-ctl works with your Samsung monitor
+labels: [monitor-report]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Monitor model and firmware
+      placeholder: Odyssey OLED G8 G80SD, firmware 1012.1
+    validations:
+      required: true
+  - type: textarea
+    id: list
+    attributes:
+      label: Output of `odyssey-ctl list` and `odyssey-ctl status`
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: works
+    attributes:
+      label: What works and what doesn't?
+      description: e.g. PBP works but PIP position doesn't; lighting codes unsupported
+  - type: textarea
+    id: raw
+    attributes:
+      label: Raw readings (optional, very helpful)
+      description: |
+        For new models: `odyssey-ctl raw CODE` for the codes in docs/PROTOCOL.md,
+        before and after changing the matching setting in the on-screen menu.
+      render: text

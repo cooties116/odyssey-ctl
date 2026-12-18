@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "odyssey-ctl"
-version = "0.1.0"
+version = "0.2.0"
 description = "Control Samsung Odyssey monitors (PIP/PBP, picture, lighting and more) from Linux over DDC/CI"
 readme = "README.md"
 license = "GPL-3.0-only"

@@ -1,9 +1,16 @@
 # Samsung Odyssey "LEMON" DDC/CI protocol
 
 This document describes how Samsung Odyssey monitors expose their PIP/PBP,
-picture, game and lighting settings over DDC/CI. It was worked out on Linux by
-reading values back while changing settings in the monitor's on-screen menu,
-and by testing writes one at a time.
+picture, game and lighting settings over DDC/CI. It was worked out on Linux in
+three ways:
+
+* reading every VCP code before and after changing one setting in the
+  monitor's on-screen menu;
+* finding the vendor enable command (`EB` = `A1`, section 1) and the list of
+  codes Samsung uses by examining how Samsung's Windows software (Samsung
+  Display Manager) talks to the monitor. No Samsung code or files are included
+  in this project;
+* testing every write on the real monitor, one at a time.
 
 **Verified on:** Odyssey OLED G9 G93SD (EDID model `Odyssey G93SD`, product code
 `0x772D`), firmware `1005.0`. Other models and firmware may differ. Reports from
