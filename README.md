@@ -227,6 +227,15 @@ on my own Odyssey OLED G9 (G93SD, firmware 1005).
 
 Bug reports and reports from other Odyssey models are very welcome.
 
+## Disclaimer
+
+Use at your own risk. odyssey-ctl changes monitor settings through
+undocumented vendor commands, and while everything here was tested on real
+hardware, a different model or firmware may react differently.
+
+Samsung and Odyssey are trademarks of Samsung Electronics Co., Ltd. This
+project is not affiliated with or endorsed by Samsung.
+
 ## License
 
 GPL-3.0-only. See [LICENSE](LICENSE).
