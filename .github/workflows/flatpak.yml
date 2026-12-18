@@ -1,0 +1,93 @@
+name: flatpak
+
+# Builds the Flatpak, signs it and publishes the repository to GitHub Pages
+# (https://cooties116.github.io/odyssey-ctl/) when a release is published.
+# Run it by hand ("Run workflow") to test the build without publishing.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to GitHub Pages
+        type: boolean
+        default: false
+
+permissions:
+  contents: write    # attach the .flatpak to the release
+  pages: write
+  id-token: write
+
+concurrency:
+  group: flatpak-pages
+  cancel-in-progress: false
+
+env:
+  APP_ID: io.github.cooties116.odyssey-ctl
+  MANIFEST: packaging/flatpak/io.github.cooties116.odyssey-ctl.yml
+  SITE_URL: https://cooties116.github.io/odyssey-ctl
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Flatpak tooling and runtimes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub \
+            org.kde.Platform//6.11 org.kde.Sdk//6.11 io.qt.PySide.BaseApp//6.11
+
+      - name: Import signing key
+        env:
+          KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          echo "$KEY" | gpg --batch --import
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          echo "KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')" >> "$GITHUB_ENV"
+
+      - name: Build and sign
+        run: |
+          flatpak-builder --user --disable-rofiles-fuse --force-clean \
+            --default-branch=stable --gpg-sign="$KEY_ID" --gpg-homedir="$GNUPGHOME" \
+            --repo=repo build "$MANIFEST"
+          flatpak build-update-repo --gpg-sign="$KEY_ID" --gpg-homedir="$GNUPGHOME" \
+            --generate-static-deltas --default-branch=stable --title=odyssey-ctl repo
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo odyssey-ctl.flatpak "$APP_ID" stable
+          packaging/flatpak/make-site.sh repo packaging/flatpak/odyssey-ctl.gpg site "$SITE_URL"
+
+      - name: Attach .flatpak to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          cp odyssey-ctl.flatpak "odyssey-ctl-${tag#v}.flatpak"
+          gh release upload "$tag" "odyssey-ctl-${tag#v}.flatpak" --clobber
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: odyssey-ctl.flatpak
+          path: odyssey-ctl.flatpak
+
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name == 'release' || inputs.publish
+        with:
+          path: site
+
+  publish:
+    needs: build
+    if: github.event_name == 'release' || inputs.publish
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

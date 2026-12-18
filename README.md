@@ -135,21 +135,29 @@ PBP/PIP and Eye Saver) and skips anything that is already right.
 
 ## Install
 
-### Flatpak
+### Flatpak (recommended)
 
 ```sh
-# build and install for your user (needs org.flatpak.Builder from Flathub)
-flatpak run org.flatpak.Builder --user --install --force-clean \
-    flatpak-build packaging/flatpak/io.github.cooties116.odyssey-ctl.yml
-flatpak run io.github.cooties116.odyssey-ctl                 # tray app
-flatpak run --command=odyssey-ctl io.github.cooties116.odyssey-ctl status
+flatpak install --user https://cooties116.github.io/odyssey-ctl/io.github.cooties116.odyssey-ctl.flatpakref
 ```
 
-The Flatpak adds "Odyssey monitor control" to the application menu, and
-"Start at login" in the tray menu uses the desktop's Background portal. The
-I2C setup below is still needed once, on the host. The Flatpak needs
-`--device=all` because it has no narrower permission for `/dev/i2c-*`.
+or open that link with Discover / GNOME Software. Updates then come with your
+other Flatpak updates. A single `.flatpak` file is also attached to every
+[release](https://github.com/cooties116/odyssey-ctl/releases)
+(`flatpak install --user odyssey-ctl-X.Y.Z.flatpak`, no automatic updates).
+
+The Flatpak adds "Odyssey monitor control" to the application menu, and the
+tray menu's "Start at login" uses the desktop's Background portal. The I2C
+setup below is still needed once, on the host. The Flatpak uses
+`--device=all` because Flatpak has no narrower permission for `/dev/i2c-*`.
 Profiles are kept in `~/.var/app/io.github.cooties116.odyssey-ctl/config/`.
+
+To build it yourself:
+
+```sh
+flatpak run org.flatpak.Builder --user --install --force-clean \
+    flatpak-build packaging/flatpak/io.github.cooties116.odyssey-ctl.yml
+```
 
 ### pipx / pip
 

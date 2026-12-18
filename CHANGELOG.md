@@ -2,7 +2,8 @@
 
 ## 0.2.0 (2026-12-18)
 
-- Flatpak (packaging/flatpak), app icon and AppStream metadata
+- Flatpak (packaging/flatpak), app icon and AppStream metadata; signed
+  Flatpak repository on GitHub Pages with automatic updates
 - Tray: "Start at login" toggle (Background portal inside Flatpak)
 - Clear setup hints when /dev/i2c-* is missing or not accessible
 - PBP/PIP sources: the input that's already on the other side is no longer

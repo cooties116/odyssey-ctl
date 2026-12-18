@@ -9,3 +9,5 @@ dist/
 flatpak-build/
 flatpak-repo/
 *.flatpak
+flatpak-repo-test/
+flatpak-site-test/
