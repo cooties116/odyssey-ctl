@@ -18,6 +18,18 @@ picture, game and PIP/PBP settings aren't controlled over DDC/CI the way they
 are on regular models, so odyssey-ctl is unlikely to work with them. If you
 have one, a report is still very welcome.
 
+## Download
+
+| | |
+|---|---|
+| **Flatpak, with automatic updates** (recommended) | [Install](https://cooties116.github.io/odyssey-ctl/io.github.cooties116.odyssey-ctl.flatpakref) (opens in Discover / GNOME Software) |
+| **Flatpak file** (no automatic updates) | [odyssey-ctl.flatpak](https://github.com/cooties116/odyssey-ctl/releases/latest/download/odyssey-ctl.flatpak) (latest version) |
+| **All versions and changelogs** | [Releases](https://github.com/cooties116/odyssey-ctl/releases) |
+
+Before first use, the monitor needs a one-time I2C access setup on your PC: see
+[Requirements](#requirements). Command-line installs and building it yourself
+are under [Install](#install).
+
 ## Screenshots
 
 <p>

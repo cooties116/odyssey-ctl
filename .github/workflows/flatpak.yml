@@ -69,7 +69,9 @@ jobs:
         run: |
           tag="${{ github.event.release.tag_name }}"
           cp odyssey-ctl.flatpak "odyssey-ctl-${tag#v}.flatpak"
-          gh release upload "$tag" "odyssey-ctl-${tag#v}.flatpak" --clobber
+          # Versioned file, plus an unversioned copy so that
+          # .../releases/latest/download/odyssey-ctl.flatpak always works.
+          gh release upload "$tag" "odyssey-ctl-${tag#v}.flatpak" odyssey-ctl.flatpak --clobber
 
       - uses: actions/upload-artifact@v7
         with:
