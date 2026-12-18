@@ -7,8 +7,10 @@ from odyssey_ctl.monitor import Monitor, MonitorError
 
 
 @pytest.fixture
-def mon():
-    return Monitor(FakeOdyssey(), settle=0)
+def mon(monkeypatch):
+    import odyssey_ctl.monitor as monitor_mod
+    monkeypatch.setattr(monitor_mod, "POLL", 0.001)
+    return Monitor(FakeOdyssey(), settle=0, timeout=0.2)
 
 
 # --- wire format (bytes captured from a real monitor) ---
@@ -62,6 +64,28 @@ def test_pip_size_and_position(mon):
     assert (mv.pip_size, mv.pip_position) == ("large", "top-left")
 
 
+def test_mode_change_not_applied_raises(mon):
+    mon.t._multiview = lambda v: None          # monitor ignores the command
+    with pytest.raises(MonitorError):
+        mon.set_mode("pbp")
+
+
+def test_mode_change_survives_reconnect(mon):
+    fake = mon.t
+    real_get, fails = fake.get, {"n": 0}
+
+    def flaky_get(code):
+        # after the mode command, the first few reads fail like a DP re-connect
+        if code == 0xE2 and fake.mv_on and fails["n"] < 3:
+            fails["n"] += 1
+            raise DDCError("Input/output error")
+        return real_get(code)
+
+    fake.get = flaky_get
+    assert mon.set_mode("pbp").mode == "pbp"
+    assert fails["n"] == 3
+
+
 def test_pip_commands_need_pip(mon):
     with pytest.raises(MonitorError):
         mon.set_pip_size("small")
@@ -112,3 +136,13 @@ def test_rejects_invalid_values(mon, call):
     with pytest.raises(MonitorError):
         call(mon)
     assert all(code == 0xEB for code, _ in mon.t.writes)
+
+
+def test_freesync_and_input_skip_when_unchanged(mon):
+    mon.set_freesync(True)
+    mon.set_input("dp")
+    assert all(code == 0xEB for code, _ in mon.t.writes)
+    mon.set_freesync(False)
+    assert not mon.freesync()
+    mon.set_input("hdmi1")
+    assert mon.input() == "hdmi1"

@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from .ddc import Transport, VCPValue
+from .ddc import DDCError, Transport, VCPValue
 
 UNAVAILABLE = 0xFD   # value read while a feature is locked (e.g. picture mode during PBP)
 
@@ -60,7 +60,9 @@ MV_SET_MAIN, MV_SET_SUB, MV_SWAP = 0x0000, 0x0100, 0x1000
 
 AIM_DIRECTIONS = {"up": 0, "down": 1, "left": 2, "right": 3}
 
-MODE_SETTLE = 3.0   # seconds the monitor needs after a multiview mode change
+MODE_TIMEOUT = 15.0  # max seconds to wait for a multiview change to show up
+MODE_SETTLE = 1.0    # pause after a change before sending the next command
+POLL = 0.5   # seconds between state reads while waiting
 
 
 class MonitorError(Exception):
@@ -106,9 +108,11 @@ def _lookup(table, name: str, what: str) -> int:
 
 
 class Monitor:
-    def __init__(self, transport: Transport, settle: float = MODE_SETTLE):
+    def __init__(self, transport: Transport, settle: float = MODE_SETTLE,
+                 timeout: float = MODE_TIMEOUT):
         self.t = transport
         self.settle = settle
+        self.timeout = timeout
         self._enabled = False
 
     # -- helpers -------------------------------------------------------------
@@ -141,7 +145,13 @@ class Monitor:
         return _name(INPUTS, self.get(INPUT_SOURCE).sl)
 
     def set_input(self, name: str) -> None:
-        self.set(INPUT_SOURCE, _lookup(INPUTS, name, "input"))
+        code = _lookup(INPUTS, name, "input")
+        before = self.get(INPUT_SOURCE).current
+        if before & 0xFF == code:
+            return
+        self.set(INPUT_SOURCE, code)
+        # The monitor keeps answering on this cable after switching away.
+        self._wait_for(INPUT_SOURCE, before, f"input {name}")
 
     def level(self, code: int) -> VCPValue:
         return self.get(code)
@@ -189,15 +199,51 @@ class Monitor:
         return bool(self._vendor_get(FREESYNC) & 1)
 
     def set_freesync(self, on: bool) -> None:
-        self._vendor_set(FREESYNC, 1 if on else 0)
+        # Toggling FreeSync re-trains the DisplayPort link, so wait it out.
+        self.enable_vendor()
+        before = self.get(FREESYNC).current
+        if bool(before & 1) == on:
+            return
+        self.set(FREESYNC, 1 if on else 0)
+        self._wait_for(FREESYNC, before, "FreeSync change")
 
     # -- PIP / PBP -----------------------------------------------------------
     def multiview(self) -> Multiview:
         return Multiview.decode(self._vendor_get(MULTIVIEW))
 
-    def _mv(self, cmd: int) -> None:
-        self._vendor_set(MULTIVIEW, cmd)
+    def _wait_for(self, code: int, before: int, what: str) -> None:
+        """Poll `code` until its value differs from `before`.
+
+        While the monitor re-syncs after a PIP/PBP or source change it can drop
+        off DisplayPort or answer with stale replies; treat those as "busy".
+        """
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            time.sleep(POLL)
+            try:
+                if self.get(code).current != before:
+                    break
+            except (DDCError, OSError):
+                self._enabled = False
+                try:
+                    self.t.reopen()
+                except OSError:
+                    pass
+        else:
+            raise MonitorError(f"monitor did not apply {what}")
         time.sleep(self.settle)
+        self.enable_vendor()   # re-enable in case a reconnect reset vendor mode
+
+    def _mv(self, cmd: int) -> None:
+        """Send a multiview command and wait until the monitor reports the change.
+
+        Some transitions (e.g. split screen -> off) take several seconds, and
+        the monitor ignores further commands until it has finished.
+        """
+        self.enable_vendor()
+        before = self.get(MULTIVIEW).current
+        self.set(MULTIVIEW, cmd)
+        self._wait_for(MULTIVIEW, before, f"PIP/PBP command 0x{cmd:02X}")
 
     def set_mode(self, mode: str) -> Multiview:
         """Switch to off/on/pbp/wide-left/wide-right/pip.
@@ -221,7 +267,8 @@ class Monitor:
                 self._mv(MV_ON)
             elif not cur.on:
                 self._mv(MV_ON)
-            self._mv(MV_SPLIT_CMDS[mode])
+            if self.multiview().layout != mode:
+                self._mv(MV_SPLIT_CMDS[mode])
         elif mode == "pip":
             if cur.layout != "pip":
                 if cur.on:
@@ -234,31 +281,46 @@ class Monitor:
         return self.multiview()
 
     def set_pip_size(self, size: str) -> None:
-        self._require_pip()
-        self._mv(_lookup(MV_PIP_SIZE_CMDS, size, "PIP size"))
+        cmd = _lookup(MV_PIP_SIZE_CMDS, size, "PIP size")
+        if self._require_pip().pip_size != size.lower():
+            self._mv(cmd)
 
     def set_pip_position(self, position: str) -> None:
-        self._require_pip()
-        self._mv(_lookup(MV_PIP_POS_CMDS, position, "PIP position"))
+        cmd = _lookup(MV_PIP_POS_CMDS, position, "PIP position")
+        if self._require_pip().pip_position != position.lower():
+            self._mv(cmd)
 
-    def _require_pip(self) -> None:
+    def _require_pip(self) -> Multiview:
         mv = self.multiview()
         if not (mv.on and mv.layout == "pip"):
             raise MonitorError("PIP must be on first (odyssey-ctl mode pip)")
+        return mv
 
     def sources(self) -> tuple[str, str]:
         self.enable_vendor()
         v = self.get(MULTIVIEW_SOURCES)
         return _name(MV_SOURCES, v.sh), _name(MV_SOURCES, v.sl)
 
+    def _source_cmd(self, value: int, what: str) -> None:
+        self.enable_vendor()
+        before = self.get(MULTIVIEW_SOURCES).current
+        self.set(MULTIVIEW_SOURCES, value)
+        self._wait_for(MULTIVIEW_SOURCES, before, what)
+
     def set_main_source(self, name: str) -> None:
-        self._vendor_set(MULTIVIEW_SOURCES, MV_SET_MAIN | _lookup(MV_SOURCES, name, "source"))
+        src = _lookup(MV_SOURCES, name, "source")
+        if self.sources()[0] != name.lower():
+            self._source_cmd(MV_SET_MAIN | src, f"main source {name}")
 
     def set_sub_source(self, name: str) -> None:
-        self._vendor_set(MULTIVIEW_SOURCES, MV_SET_SUB | _lookup(MV_SOURCES, name, "source"))
+        src = _lookup(MV_SOURCES, name, "source")
+        if self.sources()[1] != name.lower():
+            self._source_cmd(MV_SET_SUB | src, f"sub source {name}")
 
     def swap(self) -> None:
-        self._vendor_set(MULTIVIEW_SOURCES, MV_SWAP)
+        main, sub = self.sources()
+        if main != sub:
+            self._source_cmd(MV_SWAP, "swap")
 
     def sound_source(self) -> str:
         return "sub" if self._vendor_get(MULTIVIEW_SOUND) & 1 else "main"

@@ -84,6 +84,9 @@ def decode_get_reply(code: int, reply: bytes) -> VCPValue:
 class Transport:
     """Interface used by the monitor classes (lets tests substitute a fake)."""
 
+    def reopen(self) -> None:
+        pass
+
     def get(self, code: int) -> VCPValue:  # pragma: no cover - interface
         raise NotImplementedError
 
@@ -105,6 +108,12 @@ class I2CTransport(Transport):
                 f"no permission to open {device}: add yourself to the 'i2c' group "
                 "or install the udev rule (see README)"
             ) from e
+        fcntl.ioctl(self._fd, I2C_SLAVE, DDC_ADDR)
+
+    def reopen(self) -> None:
+        """Reopen the device, e.g. after the monitor re-connected (mode changes do this)."""
+        self.close()
+        self._fd = os.open(self.device, os.O_RDWR)
         fcntl.ioctl(self._fd, I2C_SLAVE, DDC_ADDR)
 
     def get(self, code: int) -> VCPValue:

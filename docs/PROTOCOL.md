@@ -40,7 +40,12 @@ Send the enable command again after the monitor has been power-cycled.
 * **Invalid values are accepted silently.** The monitor does not reject
   out-of-range writes, and some put it in a confused state (see the warnings
   below). Only write values listed here.
-* After a PIP/PBP mode change, wait about 3 seconds before the next command.
+* **Some changes make the monitor drop off DisplayPort for a moment**: entering
+  or leaving PIP/PBP, changing the PIP/PBP sources, toggling FreeSync and
+  switching input. For 1-10 seconds afterwards, reads can fail with I/O errors
+  or return a stale reply to an earlier request, and further commands are
+  ignored. Poll the value until it shows the change before sending more
+  (simple changes take about 2-3 s; PIP to PBP takes about 10 s in total).
 * The monitor keeps answering on the DisplayPort AUX channel while it shows a
   different input, and while the PC has the output disabled. So you can switch
   away and back from the PC.

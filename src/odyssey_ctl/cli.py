@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 
 from . import __version__
 from .ddc import DDCError, I2CTransport, UnsupportedFeature
@@ -70,7 +71,12 @@ def _open(args) -> tuple[Monitor, str]:
     if args.bus is not None:
         dev = f"/dev/i2c-{args.bus}"
         return Monitor(I2CTransport(dev)), dev
+    # A monitor that just changed PIP/PBP mode disappears for a few seconds.
+    deadline = time.monotonic() + 10
     found = find_odyssey()
+    while not found and time.monotonic() < deadline:
+        time.sleep(0.5)
+        found = find_odyssey()
     if args.display:
         found = [d for d in found
                  if args.display == d.connector or args.display.lower() in d.model.lower()]

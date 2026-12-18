@@ -88,7 +88,7 @@ Odyssey is connected.
 ## Install
 
 ```sh
-pipx install git+https://github.com/OWNER/odyssey-ctl   # once published
+pipx install git+https://github.com/cooties116/odyssey-ctl
 # or from a checkout:
 pip install --user .
 ```
