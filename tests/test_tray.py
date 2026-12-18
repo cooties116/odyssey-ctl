@@ -61,6 +61,12 @@ def test_pbp_sources_and_swap(tray):
     tray.swap.trigger()
     assert tray.wait(lambda: tray.state.get("main") == "hdmi1")
     assert checked(tray, "main") == ["hdmi1"] and checked(tray, "sub") == ["dp"]
+    # The other side's source is offered as a swap, never a duplicate.
+    right = {a.data(): a.text() for a in tray._choices["sub"].actions()}
+    assert right["hdmi1"] == "HDMI 1 (swap sides)"
+    click(tray, "sub", "hdmi1")
+    assert tray.wait(lambda: tray.state.get("main") == "dp")
+    assert (tray.state["main"], tray.state["sub"]) == ("dp", "hdmi1")
 
 
 def test_levels_blackeq_and_size(tray):

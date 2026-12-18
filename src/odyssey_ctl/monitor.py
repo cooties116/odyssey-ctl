@@ -323,15 +323,33 @@ class Monitor:
         self.set(MULTIVIEW_SOURCES, value)
         self._wait_for(MULTIVIEW_SOURCES, before, what)
 
-    def set_main_source(self, name: str) -> None:
-        src = _lookup(MV_SOURCES, name, "source")
-        if self.sources()[0] != name.lower():
-            self._source_cmd(MV_SET_MAIN | src, f"main source {name}")
+    def set_main_source(self, name: str, allow_duplicate: bool = False) -> None:
+        self._set_side(0, name, allow_duplicate)
 
-    def set_sub_source(self, name: str) -> None:
+    def set_sub_source(self, name: str, allow_duplicate: bool = False) -> None:
+        self._set_side(1, name, allow_duplicate)
+
+    def _set_side(self, side: int, name: str, allow_duplicate: bool) -> None:
+        # The monitor accepts the same source on both sides (a duplicated
+        # picture); that's almost never what's wanted, so refuse by default.
         src = _lookup(MV_SOURCES, name, "source")
-        if self.sources()[1] != name.lower():
-            self._source_cmd(MV_SET_SUB | src, f"sub source {name}")
+        name = name.lower()
+        current = self.sources()
+        if current[side] == name:
+            return
+        if current[1 - side] == name and not allow_duplicate:
+            other = ("left/main", "right/sub")[1 - side]
+            raise MonitorError(f"{name} is already on the {other} side")
+        cmd = (MV_SET_MAIN, MV_SET_SUB)[side]
+        self._source_cmd(cmd | src, f"{('main', 'sub')[side]} source {name}")
+
+    def place_source(self, side: str, name: str) -> None:
+        """Show `name` on `side` ("main"/"sub"); if it's on the other side, swap."""
+        idx = 0 if side in ("main", "left") else 1
+        if self.sources()[1 - idx] == name.lower():
+            self.swap()
+        else:
+            self._set_side(idx, name, allow_duplicate=False)
 
     def swap(self) -> None:
         main, sub = self.sources()

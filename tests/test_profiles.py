@@ -64,6 +64,16 @@ def test_restore_pip_setup(mon):
         ("pip", "hdmi1", "large", "top-left")
 
 
+def test_restore_swapped_sources_uses_one_swap(mon):
+    mon.set_mode("pbp")
+    saved = profiles.capture(mon)               # dp | hdmi2
+    mon.swap()                                  # hdmi2 | dp
+    mon.t.writes.clear()
+    assert profiles.apply(mon, saved) == []
+    assert mon.sources() == ("dp", "hdmi2")
+    assert [v for c, v in mon.t.writes if c == 0xE3] == [0x1000]
+
+
 def test_eye_saver_profile_sets_picture_first(mon):
     mon.set_picture_mode("rpg")
     mon.set_eye_saver("low")

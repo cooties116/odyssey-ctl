@@ -193,9 +193,9 @@ class Tray(QObject):
         for act in modes.actions():
             act.setIcon(layout_icon(act.data(), 32, 32, aspect=1.6))
         self._choice_menu("Left / main source", list(MV_SOURCES), "main",
-                          lambda m, v: m.set_main_source(v))
+                          lambda m, v: m.place_source("main", v))
         self._choice_menu("Right / sub source", list(MV_SOURCES), "sub",
-                          lambda m, v: m.set_sub_source(v))
+                          lambda m, v: m.place_source("sub", v))
         self.swap = self.menu.addAction("Swap pictures")
         self.swap.triggered.connect(lambda: self._do("Swap", lambda m: m.swap()))
         self._choice_menu("Sound from", ["main", "sub"], "sound",
@@ -319,6 +319,11 @@ class Tray(QObject):
         for key in ("main", "sub", "sound"):
             self._check(key, s.get(key))
             self._choices[key].setEnabled(not self.busy and on)
+        # Picking the other side's source swaps the pictures; say so.
+        for key, other in (("main", "sub"), ("sub", "main")):
+            for act in self._choices[key].actions():
+                swap = on and act.data() == s.get(other)
+                act.setText(label(act.data()) + (" (swap sides)" if swap else ""))
         self.swap.setEnabled(not self.busy and on)
         for act in self._choices["pip"].actions():
             act.setChecked(act.data() in (s["pip_size"], s["pip_position"]))

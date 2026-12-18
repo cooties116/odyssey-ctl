@@ -96,9 +96,26 @@ def test_sources_and_swap(mon):
     assert mon.sources() == ("dp", "hdmi1")
     mon.swap()
     assert mon.sources() == ("hdmi1", "dp")
-    mon.set_main_source("dp")
+    with pytest.raises(MonitorError):          # dp is already on the right
+        mon.set_main_source("dp")
+    mon.place_source("main", "dp")             # -> swaps instead
     mon.set_sub_source("hdmi2")
     assert mon.sources() == ("dp", "hdmi2")
+
+
+def test_duplicate_source_refused_unless_allowed(mon):
+    assert mon.sources() == ("dp", "hdmi2")
+    with pytest.raises(MonitorError):
+        mon.set_sub_source("dp")
+    mon.set_sub_source("dp", allow_duplicate=True)
+    assert mon.sources() == ("dp", "dp")
+
+
+def test_place_source_swaps_instead_of_duplicating(mon):
+    mon.place_source("sub", "dp")
+    assert mon.sources() == ("hdmi2", "dp")
+    mon.place_source("main", "hdmi1")
+    assert mon.sources() == ("hdmi1", "dp")
 
 
 def test_vendor_mode_enabled_once(mon):

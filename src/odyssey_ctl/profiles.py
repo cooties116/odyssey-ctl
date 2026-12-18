@@ -190,10 +190,19 @@ def apply(m: Monitor, p: dict, progress: Callable[[str], None] | None = None) ->
 
     if target_mode != "off":
         step("PBP/PIP mode", lambda: m.set_mode(target_mode))
-        if want("main"):
-            step("Left source", lambda: m.set_main_source(want("main")))
-        if want("sub"):
-            step("Right source", lambda: m.set_sub_source(want("sub")))
+        main, sub = want("main"), want("sub")
+        if main and sub:
+            def sources() -> None:
+                cur = m.sources()
+                if cur == (sub, main):
+                    m.swap()                 # one step, no duplicated picture
+                    return
+                # Saved layouts may intentionally duplicate a source.
+                if cur[0] != main:
+                    m.set_main_source(main, allow_duplicate=True)
+                if m.sources()[1] != sub:
+                    m.set_sub_source(sub, allow_duplicate=True)
+            step("Sources", sources)
         if want("sound"):
             step("Sound", lambda: m.set_sound_source(want("sound")))
         if target_mode == "pip":

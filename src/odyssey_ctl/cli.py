@@ -40,8 +40,10 @@ def _parser() -> argparse.ArgumentParser:
     pip = cmd("pip", "PIP window size or position")
     pip.add_argument("value", choices=PIP_SIZES + PIP_POSITIONS)
     for name, help_ in (("left", "left/main picture source"), ("right", "right/sub picture source")):
-        cmd(name, help_, {"left": "main", "right": "sub"}[name]).add_argument(
-            "value", nargs="?", choices=list(MV_SOURCES))
+        side = cmd(name, help_, {"left": "main", "right": "sub"}[name])
+        side.add_argument("value", nargs="?", choices=list(MV_SOURCES))
+        side.add_argument("--allow-duplicate", action="store_true",
+                          help="allow the same source on both sides (duplicated picture)")
     cmd("swap", "swap the two pictures")
     cmd("sound", "which picture's audio plays").add_argument(
         "value", nargs="?", choices=["left", "right", "main", "sub", "1", "2"])
@@ -211,7 +213,14 @@ def run(args) -> None:
         _show_mode(m)
     elif c in ("left", "main", "right", "sub"):
         if v:
-            (m.set_main_source if c in ("left", "main") else m.set_sub_source)(v)
+            setter = m.set_main_source if c in ("left", "main") else m.set_sub_source
+            try:
+                setter(v, allow_duplicate=args.allow_duplicate)
+            except MonitorError as e:
+                raise MonitorError(f"{e}. Use 'odyssey-ctl swap' to swap the pictures, or "
+                                   "--allow-duplicate to show it on both sides") from e
+            if args.allow_duplicate and m.sources()[0] == m.sources()[1]:
+                print("Note: the same source is now on both sides (not standard behaviour)")
         left, right = m.sources()
         print(f"Left/main: {left}  Right/sub: {right}")
     elif c == "swap":

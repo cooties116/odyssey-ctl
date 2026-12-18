@@ -239,10 +239,10 @@ class SettingsWindow(QWidget):
         form = QFormLayout(self.sources_box)
         self.main_src = _combo(list(MV_SOURCES), L)
         self.main_src.activated.connect(lambda _: self._do(
-            "Left source", lambda m, v=self.main_src.currentData(): m.set_main_source(v)))
+            "Left source", lambda m, v=self.main_src.currentData(): m.place_source("main", v)))
         self.sub_src = _combo(list(MV_SOURCES), L)
         self.sub_src.activated.connect(lambda _: self._do(
-            "Right source", lambda m, v=self.sub_src.currentData(): m.set_sub_source(v)))
+            "Right source", lambda m, v=self.sub_src.currentData(): m.place_source("sub", v)))
         swap = QPushButton(QIcon.fromTheme("object-flip-horizontal"), "Swap left and right")
         swap.clicked.connect(lambda: self._do("Swap", lambda m: m.swap()))
         form.addRow("Left / main", self.main_src)
@@ -523,6 +523,10 @@ class SettingsWindow(QWidget):
         _set_checked(self.mode_buttons[s["mode"]], True) if s["mode"] in self.mode_buttons else None
         self.sources_box.setEnabled(on)
         if on:
+            for box, other in ((self.main_src, s["sub"]), (self.sub_src, s["main"])):
+                for i in range(box.count()):
+                    data = box.itemData(i)
+                    box.setItemText(i, self.label(data) + (" (swap sides)" if data == other else ""))
             _set_combo(self.main_src, s["main"])
             _set_combo(self.sub_src, s["sub"])
             _set_combo(self.sound, s["sound"])
