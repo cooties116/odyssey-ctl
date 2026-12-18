@@ -1,0 +1,29 @@
+# Changelog
+
+## 0.1.0 (2026-12-18)
+
+First release. Verified on the Samsung Odyssey OLED G9 (G93SD), firmware 1005.
+
+### Command line (`odyssey-ctl`)
+- Auto-detects Odyssey monitors from the DRM connectors' EDID; talks DDC/CI
+  directly over `/dev/i2c-*` (no `ddcutil` needed)
+- PIP/PBP: mode (PBP, wide left, wide right, PIP), per-side sources, swap,
+  sound source, PIP size and position
+- Picture mode, Eye Saver, Black Equalizer, FreeSync, screen size, input,
+  brightness, contrast, volume, sharpness
+- Virtual aim point style and position
+- Infinity Lighting on/off, effect, palette colour and CoreSync
+- `raw` access to any VCP code for experiments
+
+### Tray app (`odyssey-ctl-tray`)
+- Menus for all of the above, except aim point and lighting colour.
+  Current settings ticked; menus that don't apply are greyed out
+- Background worker so slow changes never freeze the UI
+- `--autostart enable|disable`, `--demo` (simulated monitor)
+
+### Reliability
+- Waits until the monitor reports each change. PIP/PBP, source, FreeSync and
+  input changes make the monitor drop off DisplayPort for 1-10 seconds.
+
+### Docs
+- `docs/PROTOCOL.md`: the Samsung "LEMON" DDC/CI protocol, code by code
