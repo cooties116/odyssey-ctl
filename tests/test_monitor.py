@@ -119,6 +119,13 @@ def test_lighting(mon):
     assert not s["on"] and s["coresync"]
 
 
+def test_aim_reset_keeps_style(mon):
+    mon.set_aim_style(2)
+    mon.move_aim("right", 8)
+    mon.reset_aim()
+    assert mon.aim() == (2, 852, 239)
+
+
 def test_aim_move(mon):
     mon.set_aim_style(1)
     mon.move_aim("right", 5)

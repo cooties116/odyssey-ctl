@@ -158,7 +158,7 @@ PIP/PBP source numbers are **not** the MCCS input codes:
 
 | Code | Use |
 |---|---|
-| `ED` | style: `0` off, `1`-`6` the six crosshairs (read/write) |
+| `ED` | style: `0` off, `1`-`6` the six crosshairs (read/write). Writing `7` resets the position to the default and keeps the style ("Reset Position" in the on-screen menu) |
 | `EE` | write to move one step: `0` up, `1` down, `2` left, `3` right |
 | `EF` | read position: alternates between X and `2000 \| Y` on successive reads |
 

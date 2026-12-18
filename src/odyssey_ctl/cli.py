@@ -52,7 +52,7 @@ def _parser() -> argparse.ArgumentParser:
     cmd("freesync", "FreeSync / Adaptive-Sync").add_argument("value", nargs="?", choices=ONOFF)
     cmd("size", "screen size (aspect)").add_argument("value", nargs="?", choices=SCREEN_SIZES)
 
-    aim = cmd("aim", "virtual aim point: off, 1-6, or up/down/left/right [steps]")
+    aim = cmd("aim", "virtual aim point: off, 1-6, reset, or up/down/left/right [steps]")
     aim.add_argument("value", nargs="?")
     aim.add_argument("steps", nargs="?", type=int, default=1)
 
@@ -191,9 +191,11 @@ def run(args) -> None:
             m.move_aim(v, args.steps)
         elif v == "off":
             m.set_aim_style(0)
+        elif v == "reset":
+            m.reset_aim()
         elif v is not None:
             if not v.isdigit():
-                raise MonitorError("aim: off, 1-6, or up/down/left/right [steps]")
+                raise MonitorError("aim: off, 1-6, reset, or up/down/left/right [steps]")
             m.set_aim_style(int(v))
         style, x, y = m.aim()
         print("Aim point: off" if style == 0 else f"Aim point: style {style} (x={x}, y={y})")

@@ -32,7 +32,7 @@ BLACK_EQUALIZER = 0x2F
 MULTIVIEW = 0xE2           # PIP/PBP mode, size, position
 MULTIVIEW_SOURCES = 0xE3   # main/sub sources
 MULTIVIEW_SOUND = 0xE8     # which picture's audio plays
-AIM_STYLE = 0xED
+AIM_STYLE = 0xED           # 0 off, 1-6 styles; writing 7 resets the position
 AIM_MOVE = 0xEE
 AIM_POSITION = 0xEF
 FREESYNC = 0xF2
@@ -348,6 +348,10 @@ class Monitor:
         if not 0 <= style <= 6:
             raise MonitorError("aim style must be 0 (off) to 6")
         self._vendor_set(AIM_STYLE, style)
+
+    def reset_aim(self) -> None:
+        """Move the aim point back to its default position (keeps the style)."""
+        self._vendor_set(AIM_STYLE, 7)
 
     def move_aim(self, direction: str, steps: int = 1) -> None:
         d = _lookup(AIM_DIRECTIONS, direction, "direction")

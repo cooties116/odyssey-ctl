@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Aim point "reset position" (`odyssey-ctl aim reset`, button in the settings window)
 - Settings window (tray menu "Settings…", or the app menu entry): picture
   sliders, PBP/PIP sources and PIP corner picker, lighting colour palette,
   aim point arrows

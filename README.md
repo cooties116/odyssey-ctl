@@ -82,7 +82,7 @@ Run a command without a value to show the current setting.
 | `blackeq` | `1`-`10` |
 | `freesync` | `on`, `off` |
 | `size` | `auto`, `wide`, `17-4:3`, `19-4:3`, `19-16:10`, `21.5-16:9`, `22-16:10`, `23-16:9`, `27-16:9`, `29-21:9` |
-| `aim` | `off`, `1`-`6`, or `up`/`down`/`left`/`right [steps]` |
+| `aim` | `off`, `1`-`6`, `reset`, or `up`/`down`/`left`/`right [steps]` |
 | `light` | `on`, `off`, `coresync on\|off`, `effect NAME`, `colour N`, `colour ROW COL` |
 | `raw` | `raw CODE [VALUE]` (hex) for experiments |
 

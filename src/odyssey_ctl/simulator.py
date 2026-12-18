@@ -58,6 +58,8 @@ class FakeOdyssey(Transport):
             elif value == 1: self.aim_y += 2
             elif value == 2: self.aim_x -= 2
             elif value == 3: self.aim_x += 2
+        elif code == 0xED and value == 7:          # reset position, keep style
+            self.aim_x, self.aim_y = 852, 239
         elif code == 0xF8:
             if value in (0, 1):
                 self.regs[0xF8] = (self.regs[0xF8] & 2) | value
