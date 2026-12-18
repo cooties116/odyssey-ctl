@@ -135,6 +135,24 @@ PBP/PIP and Eye Saver) and skips anything that is already right.
 
 ## Install
 
+### Flatpak
+
+```sh
+# build and install for your user (needs org.flatpak.Builder from Flathub)
+flatpak run org.flatpak.Builder --user --install --force-clean \
+    flatpak-build packaging/flatpak/io.github.cooties116.odyssey-ctl.yml
+flatpak run io.github.cooties116.odyssey-ctl                 # tray app
+flatpak run --command=odyssey-ctl io.github.cooties116.odyssey-ctl status
+```
+
+The Flatpak adds "Odyssey monitor control" to the application menu, and
+"Start at login" in the tray menu uses the desktop's Background portal. The
+I2C setup below is still needed once, on the host. The Flatpak needs
+`--device=all` because it has no narrower permission for `/dev/i2c-*`.
+Profiles are kept in `~/.var/app/io.github.cooties116.odyssey-ctl/config/`.
+
+### pipx / pip
+
 ```sh
 pipx install git+https://github.com/cooties116/odyssey-ctl
 # or from a checkout:

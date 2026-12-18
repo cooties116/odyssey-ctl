@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.cooties116.odyssey-ctl</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+
+  <name>Odyssey monitor control</name>
+  <summary>Control Samsung Odyssey monitors: PBP/PIP, picture and lighting</summary>
+  <developer id="io.github.cooties116">
+    <name>Dadam</name>
+  </developer>
+
+  <description>
+    <p>
+      Change the settings of Samsung Odyssey monitors from Linux. These are
+      the settings Samsung only offers through its Windows software. The app
+      sits in the system tray and has a settings window.
+    </p>
+    <ul>
+      <li>Picture-by-picture and picture-in-picture: layout, the input on each side, swap, sound source, PIP size and position</li>
+      <li>Input, picture mode, Eye Saver, brightness, contrast, Black Equalizer, screen size and FreeSync</li>
+      <li>Infinity Lighting: on/off, effect, colour palette and CoreSync</li>
+      <li>Virtual aim point style and position</li>
+      <li>Profiles: save a whole setup and restore it with one click</li>
+    </ul>
+    <p>
+      Verified on the Odyssey OLED G9 (G93SD) with firmware 1005. The monitor
+      is controlled over DDC/CI, which needs access to the I2C devices. See the
+      project page for the one-time setup. Not affiliated with or endorsed by
+      Samsung.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.cooties116.odyssey-ctl.desktop</launchable>
+  <provides>
+    <binary>odyssey-ctl</binary>
+    <binary>odyssey-ctl-tray</binary>
+  </provides>
+
+  <url type="homepage">https://github.com/cooties116/odyssey-ctl</url>
+  <url type="bugtracker">https://github.com/cooties116/odyssey-ctl/issues</url>
+  <url type="vcs-browser">https://github.com/cooties116/odyssey-ctl</url>
+
+  <categories>
+    <category>Settings</category>
+    <category>HardwareSettings</category>
+  </categories>
+  <keywords>
+    <keyword>monitor</keyword>
+    <keyword>display</keyword>
+    <keyword>samsung</keyword>
+    <keyword>odyssey</keyword>
+    <keyword>pbp</keyword>
+    <keyword>pip</keyword>
+    <keyword>ddc</keyword>
+  </keywords>
+
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.2.0" date="2026-12-18">
+      <description>
+        <p>Settings window, profiles, layout diagrams, application menu entry, Flatpak.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-18">
+      <description>
+        <p>First release: command line tool and tray app.</p>
+      </description>
+    </release>
+  </releases>
+</component>

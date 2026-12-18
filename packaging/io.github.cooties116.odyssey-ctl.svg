@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bezel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3f4b"/>
+      <stop offset="1" stop-color="#22252c"/>
+    </linearGradient>
+    <linearGradient id="main" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f9dff"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="sub" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c084fc"/>
+      <stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
+  </defs>
+  <!-- stand -->
+  <path d="M56 82 h16 l4 18 h-24 z" fill="#2b2f37"/>
+  <rect x="40" y="98" width="48" height="8" rx="4" fill="#3a3f4b"/>
+  <!-- curved ultrawide monitor -->
+  <path d="M6 40 Q64 30 122 40 L122 82 Q64 74 6 82 Z" fill="url(#bezel)"/>
+  <!-- split screen: main (left) and sub (right) -->
+  <path d="M11 44 Q37 39.5 62 38.6 L62 75.6 Q37 76.4 11 78.2 Z" fill="url(#main)"/>
+  <path d="M66 38.6 Q92 39.5 117 44 L117 78.2 Q92 76.4 66 75.6 Z" fill="url(#sub)"/>
+  <!-- glare -->
+  <path d="M11 44 Q37 39.5 62 38.6 L62 48 Q37 49 11 53 Z" fill="#fff" opacity="0.12"/>
+</svg>

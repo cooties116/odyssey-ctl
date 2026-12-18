@@ -145,7 +145,7 @@ class Tray(QObject):
         self.menu = QMenu()
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(self._activated)
-        self.menu.aboutToShow.connect(lambda: self.worker.submit("Refreshing", None))
+        self.menu.aboutToShow.connect(self._menu_opening)
 
         worker.state_ready.connect(self._on_state)
         worker.busy_changed.connect(self._on_busy)
@@ -255,6 +255,10 @@ class Tray(QObject):
 
         refresh = self.menu.addAction("Refresh")
         refresh.triggered.connect(lambda: self.worker.submit("Refreshing", None))
+        self.autostart = self.menu.addAction("Start at login")
+        self.autostart.setCheckable(True)
+        self.autostart.setChecked(autostart_enabled())
+        self.autostart.triggered.connect(self._toggle_autostart)
         about = self.menu.addAction("About")
         about.triggered.connect(self._about)
         self.menu.addAction("Quit").triggered.connect(self.app.quit)
@@ -454,6 +458,18 @@ class Tray(QObject):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:   # left click: show the menu
             self.menu.popup(QCursor.pos())
 
+    def _menu_opening(self) -> None:
+        self.worker.submit("Refreshing", None)
+        self.autostart.setChecked(autostart_enabled())   # may change elsewhere
+
+    def _toggle_autostart(self, on: bool) -> None:
+        try:
+            self.tray.showMessage("Odyssey", set_autostart(on),
+                                  QSystemTrayIcon.MessageIcon.Information, 4000)
+        except (MonitorError, OSError) as e:
+            self._on_error(str(e))
+        self.autostart.setChecked(autostart_enabled())
+
     def _about(self) -> None:
         QMessageBox.about(None, "odyssey-ctl", (
             f"<b>odyssey-ctl {__version__}</b><br>"
@@ -516,7 +532,7 @@ def _desktop_entry(autostart: bool, args: str = "") -> str:
              f"Exec={shlex.quote(exe)}{args}\n"
              "Icon=video-display\n"
              "Terminal=false\n"
-             "Categories=Utility;Settings;HardwareSettings;\n"
+             "Categories=Settings;HardwareSettings;\n"
              "Keywords=monitor;display;samsung;odyssey;pbp;pip;ddc;\n")
     if autostart:
         entry += "X-GNOME-Autostart-enabled=true\nX-KDE-autostart-after=panel\n"
@@ -534,13 +550,54 @@ def _set_entry(path, enable: bool, what: str, autostart: bool, args: str = "") -
     return f"{what} enabled ({path})"
 
 
+def in_flatpak() -> bool:
+    import os
+    return bool(os.environ.get("FLATPAK_ID"))
+
+
+def _portal_autostart(enable: bool) -> str:
+    """Ask the Background portal to (not) start us at login (Flatpak sandbox)."""
+    from PySide6.QtDBus import QDBusConnection, QDBusMessage
+    msg = QDBusMessage.createMethodCall(
+        "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Background", "RequestBackground")
+    msg.setArguments(["", {
+        "reason": "Show the Odyssey monitor controls in the system tray after login",
+        "autostart": enable,
+        "commandline": ["odyssey-ctl-tray"],
+        "dbus-activatable": False,
+    }])
+    reply = QDBusConnection.sessionBus().call(msg)
+    if reply.type() == QDBusMessage.MessageType.ErrorMessage:
+        raise MonitorError(f"autostart request failed: {reply.errorMessage()}")
+    _flag_path().parent.mkdir(parents=True, exist_ok=True)
+    if enable:
+        _flag_path().write_text("1\n")
+    elif _flag_path().exists():
+        _flag_path().unlink()
+    return f"Autostart {'enabled' if enable else 'disabled'} (via the desktop's Background portal)"
+
+
+def _flag_path():
+    # The portal can't be asked whether autostart is on, so remember it.
+    return _xdg("XDG_CONFIG_HOME", ".config") / "odyssey-ctl" / "autostart"
+
+
+def autostart_enabled() -> bool:
+    return (_flag_path() if in_flatpak() else autostart_path()).exists()
+
+
 def set_autostart(enable: bool) -> str:
-    """Create or remove an XDG autostart entry (works on KDE, GNOME, XFCE, ...)."""
+    """Start the tray app at login, or stop doing so (KDE, GNOME, XFCE, ...)."""
+    if in_flatpak():
+        return _portal_autostart(enable)
     return _set_entry(autostart_path(), enable, "Autostart", autostart=True)
 
 
 def set_launcher(enable: bool) -> str:
     """Add or remove the app from the desktop's application menu."""
+    if in_flatpak():
+        return "Not needed: the Flatpak already adds the app to the application menu"
     return _set_entry(launcher_path(), enable, "Application menu entry", autostart=False,
                       args=" --settings")
 

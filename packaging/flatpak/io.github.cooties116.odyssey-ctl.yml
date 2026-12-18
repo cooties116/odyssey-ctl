@@ -1,0 +1,43 @@
+id: io.github.cooties116.odyssey-ctl
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+base: io.qt.PySide.BaseApp
+base-version: '6.11'
+command: odyssey-ctl-tray
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # DDC/CI talks to the monitor through /dev/i2c-*; Flatpak has no narrower
+  # permission for I2C devices.
+  - --device=all
+  # System tray icon (StatusNotifierItem) and its notifications.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.Notifications
+
+cleanup-commands:
+  - /app/cleanup-BaseApp.sh
+
+modules:
+  - name: odyssey-ctl
+    buildsystem: simple
+    build-commands:
+      - pip3 install --prefix=/app --no-deps --no-build-isolation --no-index .
+      - install -Dm644 packaging/io.github.cooties116.odyssey-ctl.desktop
+          /app/share/applications/io.github.cooties116.odyssey-ctl.desktop
+      - install -Dm644 packaging/io.github.cooties116.odyssey-ctl.metainfo.xml
+          /app/share/metainfo/io.github.cooties116.odyssey-ctl.metainfo.xml
+      - install -Dm644 packaging/io.github.cooties116.odyssey-ctl.svg
+          /app/share/icons/hicolor/scalable/apps/io.github.cooties116.odyssey-ctl.svg
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .venv
+          - .git
+          - build
+          - dist
+          - .flatpak-builder
+          - flatpak-build

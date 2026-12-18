@@ -1,9 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=Odyssey monitor control
-Comment=Tray control for Samsung Odyssey monitors
-Exec=odyssey-ctl-tray
-Icon=video-display
+GenericName=Monitor control
+Comment=Control Samsung Odyssey monitors: PBP/PIP, picture and lighting
+Exec=odyssey-ctl-tray --settings
+Icon=io.github.cooties116.odyssey-ctl
 Terminal=false
-Categories=Utility;Settings;HardwareSettings;
+Categories=Settings;HardwareSettings;
 Keywords=monitor;display;samsung;odyssey;pbp;pip;ddc;
+StartupNotify=false

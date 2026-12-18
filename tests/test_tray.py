@@ -86,6 +86,16 @@ def test_autostart_entry(tmp_path, monkeypatch):
     assert not list((tmp_path / "autostart").glob("*.desktop"))
 
 
+def test_tray_autostart_toggle(tray, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    tray._menu_opening()                       # re-reads autostart state
+    assert not tray.autostart.isChecked()
+    tray.autostart.trigger()
+    assert tray.autostart.isChecked() and T.autostart_enabled()
+    tray.autostart.trigger()
+    assert not tray.autostart.isChecked() and not T.autostart_enabled()
+
+
 def test_launcher_entry(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     assert "enabled" in T.set_launcher(True)

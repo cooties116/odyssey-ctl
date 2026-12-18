@@ -31,3 +31,6 @@ odyssey-ctl-tray = "odyssey_ctl.tray:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -105,8 +105,15 @@ class I2CTransport(Transport):
             self._fd = os.open(device, os.O_RDWR)
         except PermissionError as e:
             raise DDCError(
-                f"no permission to open {device}: add yourself to the 'i2c' group "
-                "or install the udev rule (see README)"
+                f"no permission to open {device}. One-time setup: add yourself to the "
+                "'i2c' group (sudo usermod -aG i2c $USER, then log out and in) or install "
+                "the udev rule from the project page"
+            ) from e
+        except FileNotFoundError as e:
+            raise DDCError(
+                f"{device} doesn't exist: the i2c-dev kernel module isn't loaded. "
+                "Load it with 'sudo modprobe i2c-dev' (and add i2c-dev to "
+                "/etc/modules-load.d/ to load it at boot)"
             ) from e
         fcntl.ioctl(self._fd, I2C_SLAVE, DDC_ADDR)
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Flatpak (packaging/flatpak), app icon and AppStream metadata
+- Tray: "Start at login" toggle (Background portal inside Flatpak)
+- Clear setup hints when /dev/i2c-* is missing or not accessible
 - PBP/PIP sources: the input that's already on the other side is no longer
   offered (it would show a duplicated picture); use Swap instead. The CLI
   refuses it unless `--allow-duplicate`.

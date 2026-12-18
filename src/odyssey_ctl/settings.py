@@ -107,7 +107,8 @@ class SettingsWindow(QWidget):
         self.label = label
         self.tray = tray
         self.setWindowTitle("Odyssey monitor control")
-        self.setWindowIcon(QIcon.fromTheme("video-display"))
+        self.setWindowIcon(QIcon.fromTheme("io.github.cooties116.odyssey-ctl",
+                                           QIcon.fromTheme("video-display")))
         self.setMinimumWidth(520)
 
         root = QVBoxLayout(self)
