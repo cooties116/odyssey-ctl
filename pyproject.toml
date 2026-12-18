@@ -26,5 +26,8 @@ test = ["pytest>=7"]
 [project.scripts]
 odyssey-ctl = "odyssey_ctl.cli:main"
 
+[project.gui-scripts]
+odyssey-ctl-tray = "odyssey_ctl.tray:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]

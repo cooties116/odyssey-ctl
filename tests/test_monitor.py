@@ -1,6 +1,6 @@
 import pytest
 
-from fake_monitor import FakeOdyssey
+from odyssey_ctl.simulator import FakeOdyssey
 from odyssey_ctl.ddc import decode_get_reply, encode_get, encode_set, DDCError
 from odyssey_ctl.discover import parse_edid
 from odyssey_ctl.monitor import Monitor, MonitorError

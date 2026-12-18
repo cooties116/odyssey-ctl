@@ -1,0 +1,435 @@
+"""System tray app for odyssey-ctl (Qt / PySide6).
+
+All monitor I/O runs on one worker thread: some changes take several seconds
+(see docs/PROTOCOL.md), and DDC/CI must not be used from two threads at once.
+The menu shows the last known state and updates when a change completes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import queue
+import sys
+import threading
+import time
+from typing import Any, Callable
+
+try:
+    from PySide6.QtCore import QObject, Signal
+    from PySide6.QtGui import QAction, QActionGroup, QCursor, QIcon
+    from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+except ImportError:  # pragma: no cover
+    sys.exit("odyssey-ctl-tray needs PySide6: pip install 'odyssey-ctl[gui]'")
+
+from . import __version__
+from .ddc import DDCError, I2CTransport
+from .discover import find_odyssey
+from .monitor import (BRIGHTNESS, EYE_SAVER_LEVELS, INPUTS, LIGHT_EFFECTS, MV_SOURCES,
+                      PICTURE_MODES, PIP_POSITIONS, PIP_SIZES, Monitor, MonitorError)
+
+LABELS = {
+    "dp": "DisplayPort", "hdmi1": "HDMI 1", "hdmi2": "HDMI 2",
+    "off": "Off", "pbp": "PBP (equal halves)", "wide-left": "Wide left / thin right",
+    "wide-right": "Wide right / thin left", "pip": "Picture in picture",
+    "game-standard": "Game Standard", "rpg": "RPG", "rts": "RTS", "fps": "FPS",
+    "aurora-rotation": "Aurora Rotation",
+    "main": "Left / main picture", "sub": "Right / sub picture",
+}
+
+
+def label(key: str) -> str:
+    return LABELS.get(key, key.replace("-", " ").capitalize())
+
+
+# --------------------------------------------------------------------------
+# Worker
+# --------------------------------------------------------------------------
+
+class Worker(QObject):
+    """Runs monitor jobs one at a time and reports state back to the GUI."""
+
+    state_ready = Signal(dict)
+    busy_changed = Signal(bool, str)
+    failed = Signal(str)
+
+    def __init__(self, open_monitor: Callable[[], tuple[Monitor, str]]):
+        super().__init__()
+        self._open = open_monitor
+        self._monitor: Monitor | None = None
+        self.name = ""
+        self._jobs: queue.Queue = queue.Queue()
+        threading.Thread(target=self._run, name="odyssey-worker", daemon=True).start()
+
+    def submit(self, description: str, fn: Callable[[Monitor], Any] | None) -> None:
+        """Queue fn(monitor); state is re-read afterwards. fn=None just refreshes."""
+        self._jobs.put((description, fn))
+
+    def _monitor_or_open(self) -> Monitor:
+        if self._monitor is None:
+            self._monitor, self.name = self._open()
+        return self._monitor
+
+    def _run(self) -> None:
+        while True:
+            description, fn = self._jobs.get()
+            # Coalesce queued refreshes.
+            if fn is None and not self._jobs.empty():
+                continue
+            if fn is not None:
+                self.busy_changed.emit(True, description)
+            try:
+                m = self._monitor_or_open()
+                if fn is not None:
+                    fn(m)
+                self.state_ready.emit(read_state(m, self.name))
+            except (MonitorError, DDCError, OSError, ValueError) as e:
+                if isinstance(e, (DDCError, OSError)):
+                    self._monitor = None     # re-detect next time
+                self.failed.emit(f"{description}: {e}" if fn else str(e))
+            finally:
+                if fn is not None:
+                    self.busy_changed.emit(False, "")
+
+
+def read_state(m: Monitor, name: str) -> dict:
+    mv = m.multiview()
+    st: dict[str, Any] = {
+        "name": name,
+        "input": m.input(),
+        "brightness": m.level(BRIGHTNESS),
+        "mode": mv.mode,
+        "layout": mv.layout,
+        "pip_size": mv.pip_size,
+        "pip_position": mv.pip_position,
+        "picture": m.picture_mode(),
+        "eyesaver": m.eye_saver(),
+        "freesync": m.freesync(),
+        "lighting": m.lighting(),
+    }
+    if mv.on:
+        st["main"], st["sub"] = m.sources()
+        st["sound"] = m.sound_source()
+    return st
+
+
+# --------------------------------------------------------------------------
+# Tray
+# --------------------------------------------------------------------------
+
+class Tray(QObject):
+    def __init__(self, app: QApplication, worker: Worker):
+        super().__init__()
+        self.app = app
+        self.worker = worker
+        self.state: dict = {}
+        self.busy = False
+
+        icon = QIcon.fromTheme("video-display", QIcon.fromTheme("preferences-desktop-display"))
+        self.tray = QSystemTrayIcon(icon)
+        self.tray.setToolTip("Odyssey: connecting…")
+        self.menu = QMenu()
+        self.tray.setContextMenu(self.menu)
+        self.tray.activated.connect(self._activated)
+        self.menu.aboutToShow.connect(lambda: self.worker.submit("Refreshing", None))
+
+        worker.state_ready.connect(self._on_state)
+        worker.busy_changed.connect(self._on_busy)
+        worker.failed.connect(self._on_error)
+
+        self._build_menu()
+        self.tray.show()
+        worker.submit("Connecting", None)
+
+    # -- menu construction --------------------------------------------------
+    def _choice_menu(self, title: str, options: list[str], key: str,
+                     apply: Callable[[Monitor, str], None]) -> QMenu:
+        menu = self.menu.addMenu(title)
+        group = QActionGroup(menu)
+        group.setExclusive(True)
+        for opt in options:
+            act = QAction(label(opt), menu, checkable=True)
+            act.setData(opt)
+            act.triggered.connect(lambda _=False, o=opt: self._do(
+                f"{title}: {label(o)}", lambda m, o=o: apply(m, o)))
+            group.addAction(act)
+            menu.addAction(act)
+        self._choices[key] = menu
+        return menu
+
+    def _build_menu(self) -> None:
+        self._choices: dict[str, QMenu] = {}
+        self.header = self.menu.addAction("Odyssey")
+        self.header.setEnabled(False)
+        self.status = self.menu.addAction("")
+        self.status.setEnabled(False)
+        self.status.setVisible(False)
+        self.menu.addSeparator()
+
+        self._choice_menu("PBP/PIP Mode", ["off", "pbp", "wide-left", "wide-right", "pip"], "mode",
+                          lambda m, v: m.set_mode(v))
+        self._choice_menu("Left / main source", list(MV_SOURCES), "main",
+                          lambda m, v: m.set_main_source(v))
+        self._choice_menu("Right / sub source", list(MV_SOURCES), "sub",
+                          lambda m, v: m.set_sub_source(v))
+        self.swap = self.menu.addAction("Swap pictures")
+        self.swap.triggered.connect(lambda: self._do("Swap", lambda m: m.swap()))
+        self._choice_menu("Sound from", ["main", "sub"], "sound",
+                          lambda m, v: m.set_sound_source(v))
+        pip = self.menu.addMenu("PIP window")
+        self._choices["pip"] = pip
+        for opt in PIP_SIZES + PIP_POSITIONS:
+            act = QAction(label(opt), pip, checkable=True)
+            act.setData(opt)
+            fn = (lambda m, o=opt: m.set_pip_size(o)) if opt in PIP_SIZES else \
+                 (lambda m, o=opt: m.set_pip_position(o))
+            act.triggered.connect(lambda _=False, o=opt, f=fn: self._do(f"PIP: {label(o)}", f))
+            pip.addAction(act)
+            if opt == PIP_SIZES[-1]:
+                pip.addSeparator()
+        self.menu.addSeparator()
+
+        self._choice_menu("Input", list(INPUTS), "input", lambda m, v: m.set_input(v))
+        self._choice_menu("Picture mode", PICTURE_MODES, "picture",
+                          lambda m, v: m.set_picture_mode(v))
+        self._choice_menu("Eye Saver", EYE_SAVER_LEVELS, "eyesaver",
+                          lambda m, v: m.set_eye_saver(v))
+        self.freesync = QAction("FreeSync", self.menu, checkable=True)
+        self.freesync.triggered.connect(lambda on: self._do(
+            "FreeSync", lambda m: m.set_freesync(on)))
+        self.menu.addAction(self.freesync)
+        self._brightness_menu()
+        self.menu.addSeparator()
+
+        light = self.menu.addMenu("Lighting")
+        self.light_on = QAction("On", light, checkable=True)
+        self.light_on.triggered.connect(lambda on: self._do(
+            "Lighting", lambda m: m.set_lighting(on)))
+        self.coresync = QAction("CoreSync (follow screen)", light, checkable=True)
+        self.coresync.triggered.connect(lambda on: self._do(
+            "CoreSync", lambda m: m.set_coresync(on)))
+        light.addAction(self.light_on)
+        light.addAction(self.coresync)
+        effects = light.addMenu("Effect")
+        group = QActionGroup(effects)
+        for i, eff in enumerate(LIGHT_EFFECTS):
+            act = QAction(label(eff), effects, checkable=True)
+            act.setData(eff)
+            act.triggered.connect(lambda _=False, e=eff: self._do(
+                f"Effect: {label(e)}", lambda m: m.set_light_effect(e)))
+            group.addAction(act)
+            effects.addAction(act)
+        self._choices["effect"] = effects
+        self._light_menu = light
+        self.menu.addSeparator()
+
+        refresh = self.menu.addAction("Refresh")
+        refresh.triggered.connect(lambda: self.worker.submit("Refreshing", None))
+        about = self.menu.addAction("About")
+        about.triggered.connect(self._about)
+        self.menu.addAction("Quit").triggered.connect(self.app.quit)
+        self._apply_state()
+
+    BRIGHTNESS_STEPS = (0, 20, 40, 60, 80, 100)   # percent of the monitor's maximum
+
+    def _brightness_menu(self) -> None:
+        # A submenu rather than a slider: tray menus on KDE/GNOME (DBusMenu)
+        # can't show custom widgets.
+        self.bright_menu = self.menu.addMenu("Brightness")
+        for text, delta in (("Brighter", +5), ("Dimmer", -5)):
+            act = self.bright_menu.addAction(text)
+            act.triggered.connect(lambda _=False, d=delta: self._brightness_step(d))
+        self.bright_menu.addSeparator()
+        group = QActionGroup(self.bright_menu)
+        for pct in self.BRIGHTNESS_STEPS:
+            act = QAction(f"{pct}%", self.bright_menu, checkable=True)
+            act.setData(pct)
+            act.triggered.connect(lambda _=False, p=pct: self._brightness_percent(p))
+            group.addAction(act)
+            self.bright_menu.addAction(act)
+
+    def _brightness_step(self, delta: int) -> None:
+        def fn(m: Monitor) -> None:
+            v = m.level(BRIGHTNESS)
+            m.set_level(BRIGHTNESS, max(0, min(v.maximum, v.current + delta)))
+        self._do("Brightness", fn)
+
+    def _brightness_percent(self, pct: int) -> None:
+        def fn(m: Monitor) -> None:
+            m.set_level(BRIGHTNESS, round(m.level(BRIGHTNESS).maximum * pct / 100))
+        self._do(f"Brightness {pct}%", fn)
+
+    # -- state -> menu -------------------------------------------------------
+    def _check(self, key: str, value: str | None) -> None:
+        for act in self._choices[key].actions():
+            if act.isCheckable():
+                act.setChecked(act.data() == value)
+
+    def _apply_state(self) -> None:
+        s = self.state
+        known = bool(s)
+        self.header.setText(s.get("name", "Odyssey") if known else "Odyssey (not connected)")
+        for menu in self._choices.values():
+            menu.setEnabled(known and not self.busy)
+        for act in (self.swap, self.freesync):
+            act.setEnabled(known and not self.busy)
+        self.bright_menu.setEnabled(known and not self.busy)
+        self._light_menu.setEnabled(known and not self.busy)
+        if not known:
+            return
+
+        on = s["mode"] != "off"
+        pip = s["mode"] == "pip"
+        self._check("mode", s["mode"])
+        self._check("input", s["input"])
+        self._check("eyesaver", s["eyesaver"])
+        self._check("picture", s["picture"])
+        self._choices["picture"].setEnabled(not self.busy and s["picture"] is not None)
+        for key in ("main", "sub", "sound"):
+            self._check(key, s.get(key))
+            self._choices[key].setEnabled(not self.busy and on)
+        self.swap.setEnabled(not self.busy and on)
+        for act in self._choices["pip"].actions():
+            act.setChecked(act.data() in (s["pip_size"], s["pip_position"]))
+        self._choices["pip"].setEnabled(not self.busy and pip)
+        self.freesync.setChecked(s["freesync"])
+
+        b = s["brightness"]
+        available = b.current <= b.maximum and b.maximum > 0
+        pct = round(b.current * 100 / b.maximum) if available else None
+        self.bright_menu.setTitle(f"Brightness: {pct}%" if available else "Brightness: n/a")
+        self.bright_menu.setEnabled(not self.busy and available)
+        for act in self.bright_menu.actions():
+            if act.isCheckable():
+                act.setChecked(act.data() == pct)
+
+        lt = s["lighting"]
+        self.light_on.setChecked(lt["on"])
+        self.coresync.setChecked(lt["coresync"])
+        self._check("effect", lt["effect"])
+        self._choices["effect"].setEnabled(not self.busy and lt["on"] and not lt["coresync"])
+
+        tip = f"{s['name']}\nInput: {label(s['input'])}\nMode: {label(s['mode'])}"
+        if on:
+            tip += f"\nLeft: {label(s['main'])}   Right: {label(s['sub'])}"
+        self.tray.setToolTip(tip)
+
+    def _on_state(self, state: dict) -> None:
+        self.state = state
+        self._apply_state()
+
+    def _on_busy(self, busy: bool, description: str) -> None:
+        self.busy = busy
+        self.status.setText(f"⏳ {description}…" if busy else "")
+        self.status.setVisible(busy)
+        if busy:
+            self.tray.setToolTip(f"Odyssey: {description}…")
+        self._apply_state()
+
+    def _on_error(self, message: str) -> None:
+        self.tray.showMessage("Odyssey", message, QSystemTrayIcon.MessageIcon.Warning, 8000)
+        if not self.state:
+            self.tray.setToolTip(f"Odyssey: {message}")
+
+    # -- actions -------------------------------------------------------------
+    def _do(self, description: str, fn: Callable[[Monitor], Any]) -> None:
+        self.worker.submit(description, fn)
+
+    def _activated(self, reason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:   # left click: show the menu
+            self.menu.popup(QCursor.pos())
+
+    def _about(self) -> None:
+        QMessageBox.about(None, "odyssey-ctl", (
+            f"<b>odyssey-ctl {__version__}</b><br>"
+            "Control Samsung Odyssey monitors over DDC/CI.<br>"
+            "Not affiliated with Samsung.<br><br>"
+            "License: GPL-3.0-only"))
+
+
+# --------------------------------------------------------------------------
+
+def _open_real(bus: int | None) -> Callable[[], tuple[Monitor, str]]:
+    def opener() -> tuple[Monitor, str]:
+        if bus is not None:
+            return Monitor(I2CTransport(f"/dev/i2c-{bus}")), f"Monitor on /dev/i2c-{bus}"
+        deadline = time.monotonic() + 10
+        found = find_odyssey()
+        while not found and time.monotonic() < deadline:
+            time.sleep(0.5)
+            found = find_odyssey()
+        if not found:
+            raise MonitorError("no Samsung Odyssey monitor found")
+        d = found[0]
+        return Monitor(I2CTransport(d.device)), f"{d.model} ({d.connector})"
+    return opener
+
+
+def _open_demo() -> tuple[Monitor, str]:
+    from .simulator import FakeOdyssey
+    return Monitor(FakeOdyssey(), settle=0.3), "Odyssey G93SD (demo)"
+
+
+APP_ID = "io.github.cooties116.odyssey-ctl"
+
+
+def autostart_path():
+    import os
+    from pathlib import Path
+    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "autostart" / f"{APP_ID}.desktop"
+
+
+def set_autostart(enable: bool) -> str:
+    """Create or remove an XDG autostart entry (works on KDE, GNOME, XFCE, ...)."""
+    import os
+    import shlex
+    path = autostart_path()
+    if not enable:
+        if path.exists():
+            path.unlink()
+            return f"Autostart disabled (removed {path})"
+        return "Autostart was not enabled"
+    exe = os.path.abspath(sys.argv[0])
+    if not os.access(exe, os.X_OK):
+        exe = "odyssey-ctl-tray"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Odyssey monitor control\n"
+        "Comment=Tray control for Samsung Odyssey monitors\n"
+        f"Exec={shlex.quote(exe)}\n"
+        "Icon=video-display\n"
+        "Terminal=false\n"
+        "Categories=Utility;Settings;HardwareSettings;\n"
+        "X-GNOME-Autostart-enabled=true\n"
+        "X-KDE-autostart-after=panel\n")
+    return f"Autostart enabled ({path})"
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="odyssey-ctl-tray",
+                                description="System tray control for Samsung Odyssey monitors")
+    p.add_argument("-b", "--bus", type=int, help="I2C bus number (default: auto-detect)")
+    p.add_argument("--demo", action="store_true", help="use a simulated monitor")
+    p.add_argument("--autostart", choices=["enable", "disable"],
+                   help="start the tray app at login (or stop doing so), then exit")
+    args = p.parse_args(argv)
+    if args.autostart:
+        print(set_autostart(args.autostart == "enable"))
+        return 0
+
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("odyssey-ctl")
+    app.setDesktopFileName(APP_ID)
+    app.setQuitOnLastWindowClosed(False)
+    if not QSystemTrayIcon.isSystemTrayAvailable():
+        print("odyssey-ctl-tray: no system tray available", file=sys.stderr)
+        return 1
+    worker = Worker(_open_demo if args.demo else _open_real(args.bus))
+    tray = Tray(app, worker)  # noqa: F841 - keep a reference
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

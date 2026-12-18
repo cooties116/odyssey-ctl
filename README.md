@@ -34,6 +34,24 @@ $ odyssey-ctl pip top-left
 $ odyssey-ctl mode off
 ```
 
+## Tray app
+
+`odyssey-ctl-tray` puts an icon in the system tray with menus for PBP/PIP mode,
+the source on each side, swap, sound, PIP window, input, picture mode, Eye
+Saver, FreeSync, brightness and Infinity Lighting. The current settings are
+ticked. Settings that don't apply right now (for example sources while PBP/PIP
+is off) are greyed out.
+
+```sh
+pip install --user '.[gui]'          # or: pipx install '.[gui]'
+odyssey-ctl-tray                     # start it
+odyssey-ctl-tray --autostart enable  # start it at login (disable to undo)
+odyssey-ctl-tray --demo              # try it without a monitor (simulated)
+```
+
+Needs PySide6 (Qt 6) and a desktop with a system tray. KDE Plasma works out of
+the box. GNOME needs the AppIndicator extension.
+
 ## Commands
 
 Run a command without a value to show the current setting.

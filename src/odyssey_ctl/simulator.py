@@ -1,6 +1,9 @@
-"""A simulated Odyssey G93SD that mimics the behaviour observed on real hardware."""
+"""A simulated Odyssey G93SD that mimics the behaviour observed on real hardware.
 
-from odyssey_ctl.ddc import Transport, UnsupportedFeature, VCPValue
+Used by the tests and by `odyssey-ctl-tray --demo`.
+"""
+
+from .ddc import Transport, UnsupportedFeature, VCPValue
 
 
 class FakeOdyssey(Transport):

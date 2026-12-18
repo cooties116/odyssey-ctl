@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Odyssey monitor control
+Comment=Tray control for Samsung Odyssey monitors
+Exec=odyssey-ctl-tray
+Icon=video-display
+Terminal=false
+Categories=Utility;Settings;HardwareSettings;
+Keywords=monitor;display;samsung;odyssey;pbp;pip;ddc;
